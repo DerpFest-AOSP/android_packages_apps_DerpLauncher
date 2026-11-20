@@ -273,6 +273,11 @@ public abstract class RecentsView<
 
     protected static final String TAG = "RecentsView";
     private static final float STACK_STYLE_FULLSCREEN_PROGRESS = 0.35f;
+    // Length, as a fraction of the task size, over which a stacked card still visibly travels
+    // once it starts getting pulled into the stack. Sized to match the old pixel-based log
+    // curves on a typical phone, but independent of the display density.
+    private static final float KAMI_STACK_SQUISH = 0.012f;
+    private static final float IOS_STACK_SQUISH = 0.065f;
     private static final String PAGE_SCROLL_TAG = "RecentsPageScroll";
 
     public static final FloatProperty<RecentsView<?, ?>> CONTENT_ALPHA =
@@ -6131,9 +6136,7 @@ public abstract class RecentsView<
         float currentTrans = taskView.getPrimaryTaskOffsetTranslationProperty().get(taskView);
         if (absDist > stapleDistance) {
             float excess = absDist - stapleDistance;
-            float squish = Math.min(excess, (float) (Math.log10(1 + excess) * 12f));
-            float targetVisualDist = stapleDistance + squish;
-            float pullBack = absDist - targetVisualDist;
+            float pullBack = stackPull(excess, childSize * KAMI_STACK_SQUISH);
             float translation = dist > 0 ? -pullBack : pullBack;
             taskView.getPrimaryTaskOffsetTranslationProperty().set(taskView,
                     currentTrans + translation * overlapFactor);
@@ -6166,9 +6169,7 @@ public abstract class RecentsView<
             float stapleDistance = childSize * 0.1f;
             if (absDist > stapleDistance) {
                 float excess = absDist - stapleDistance;
-                float squish = Math.min(excess, (float) (Math.log10(1 + excess) * 45f));
-                float targetVisualDist = stapleDistance + squish;
-                float pullBack = absDist - targetVisualDist;
+                float pullBack = stackPull(excess, childSize * IOS_STACK_SQUISH);
                 taskView.getPrimaryTaskOffsetTranslationProperty().set(taskView,
                         currentTrans + pullBack * overlapFactor);
 
@@ -6335,8 +6336,7 @@ public abstract class RecentsView<
                 return 0f;
             }
             float excess = absDist - stapleDistance;
-            float squish = Math.min(excess, (float) (Math.log10(1 + excess) * 12f));
-            float pullBack = absDist - (stapleDistance + squish);
+            float pullBack = stackPull(excess, childSize * KAMI_STACK_SQUISH);
             float translation = dist > 0 ? -pullBack : pullBack;
             return translation * overlapFactor;
         }
@@ -6346,8 +6346,7 @@ public abstract class RecentsView<
                 return 0f;
             }
             float excess = absDist - stapleDistance;
-            float squish = Math.min(excess, (float) (Math.log10(1 + excess) * 45f));
-            float pullBack = absDist - (stapleDistance + squish);
+            float pullBack = stackPull(excess, childSize * IOS_STACK_SQUISH);
             return pullBack * overlapFactor;
         }
         if ("oxygen".equals(mRecentsStyle)) {
@@ -6357,6 +6356,20 @@ public abstract class RecentsView<
             return getOxygenVisualPullBack(absDist, childSize) * overlapFactor;
         }
         return 0f;
+    }
+
+    /**
+     * How far a card that is {@code excess} past the stack threshold is pulled back into the stack.
+     *
+     * <p>The card keeps {@code squish * ln(1 + excess / squish)} of its travel, which starts at
+     * full speed and slows down smoothly, so the pull starts at zero speed instead of kicking in
+     * abruptly the way {@code min(excess, log(...))} did.
+     */
+    private static float stackPull(float excess, float squish) {
+        if (excess <= 0f || squish <= 0f) {
+            return 0f;
+        }
+        return excess - squish * (float) Math.log1p(excess / squish);
     }
 
     /**
