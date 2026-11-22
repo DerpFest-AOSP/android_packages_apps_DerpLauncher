@@ -491,8 +491,28 @@ class WorkspaceItemProcessor(
         c.applyCommonProperties(collection)
         // Do not trim the folder label, as is was set by the user.
         collection.title = c.title
-        collection.spanX = 1
-        collection.spanY = 1
+
+        if (collection is FolderInfo && c.container == Favorites.CONTAINER_DESKTOP) {
+            // Workspace folders can be resized, so restore their persisted span. A span that
+            // no longer fits the grid is clamped and shifted so the folder is not dropped.
+            val maxSpanX = idp.numColumns.coerceAtLeast(1)
+            val maxSpanY = idp.numRows.coerceAtLeast(1)
+            collection.spanX = c.spanX.coerceIn(1, maxSpanX)
+            collection.spanY = c.spanY.coerceIn(1, maxSpanY)
+            if (collection.cellX + collection.spanX > maxSpanX) {
+                collection.cellX = (maxSpanX - collection.spanX).coerceAtLeast(0)
+            }
+            if (collection.cellY + collection.spanY > maxSpanY) {
+                collection.cellY = (maxSpanY - collection.spanY).coerceAtLeast(0)
+            }
+
+            collection.minSpanX = collection.spanX
+            collection.minSpanY = collection.spanY
+        } else {
+            collection.spanX = 1
+            collection.spanY = 1
+        }
+
         if (collection is FolderInfo) {
             collection.options = c.options
         } else {

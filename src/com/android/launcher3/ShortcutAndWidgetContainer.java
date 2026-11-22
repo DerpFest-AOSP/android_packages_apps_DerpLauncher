@@ -182,6 +182,10 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
         } else {
             lp.setup(mCellWidth, mCellHeight, invertLayoutHorizontally(), mCountX, mCountY,
                     mBorderSpace);
+            // A resized folder fills its cells. Cell padding would shrink the preview.
+            if (child instanceof FolderIcon folderIcon && folderIcon.usesWorkspacePreviewLayout()) {
+                child.setPadding(0, 0, 0, 0);
+            } else {
             // Center the icon/folder
             int cHeight = getCellContentHeight();
             int cellPaddingY =
@@ -203,6 +207,7 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
                             ? dp.getWorkspaceProfile().getWorkspaceCellPaddingXPx()
                             : (int) (dp.getWorkspaceProfile().getEdgeMarginPx() / 2f);
             child.setPadding(cellPaddingX, cellPaddingY, cellPaddingX, 0);
+            }
         }
         if (mContainerType == WORKSPACE) {
             WorkspaceFreeMode.applyToLayoutParams(child, lp, this);

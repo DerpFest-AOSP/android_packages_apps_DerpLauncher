@@ -345,4 +345,8 @@
     <string name="recents_style_staple">Kami-Stil</string>
     <string name="recents_style_ios">iOS-Stil</string>
     <string name="recents_style_oxygen">OxygenOS-Stil</string>
+
+    <!-- Resizable workspace folders -->
+    <string name="folder_resized">Größe des Ordners zu Breite %1$d und Höhe %2$d geändert</string>
+    <string name="folder_frame_name">Frame „Ordnergröße anpassen“ für %1$s</string>
 </resources>

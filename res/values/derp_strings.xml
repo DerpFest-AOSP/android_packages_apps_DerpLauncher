@@ -372,4 +372,8 @@
     <!-- App pinning -->
     <string name="task_menu_item_unlock">Unpin app</string>
     <string name="task_menu_item_lock">Pin app</string>
+
+    <!-- Resizable workspace folders -->
+    <string name="folder_resized">Folder resized to width %1$d height %2$d</string>
+    <string name="folder_frame_name">Resize folder %1$s</string>
 </resources>
