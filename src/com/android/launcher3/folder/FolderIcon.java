@@ -39,6 +39,7 @@ import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.util.Property;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -194,13 +195,26 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
     };
 
     private boolean mRequestedTextVisible = true;
+    private boolean mIsResizing;
 
     public void setIsResizing(boolean isResizing) {
+        boolean started = isResizing && !mIsResizing;
+        mIsResizing = isResizing;
+        // A live resize applies the new span immediately. Drop the in-flight preview
+        // animation so the pill and icons don't ease in behind the finger.
+        if (started) {
+            mBackground.cancelBoundsAnimation();
+            mPreviewItemManager.updatePreviewItems(false);
+        }
         if (mFolderName == null) return;
         if (!isResizing) {
             updateTextVisibility();
         }
         layoutFolderName();
+    }
+
+    public boolean isResizing() {
+        return mIsResizing;
     }
 
     public boolean shouldShowFolderName() {
@@ -261,9 +275,11 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
         if (isMultiSpanFolder()) {
             lp.height = FrameLayout.LayoutParams.WRAP_CONTENT;
             lp.topMargin = 0;
-            mFolderName.setPadding(mFolderName.getPaddingLeft(), 0,
-                    mFolderName.getPaddingRight(), 0);
+            mFolderName.setGravity(Gravity.CENTER_HORIZONTAL);
+            mFolderName.setEllipsize(TextUtils.TruncateAt.END);
+            mFolderName.setPadding(0, 0, 0, 0);
         } else {
+            mFolderName.setEllipsize(null);
             DeviceProfile grid = mActivity.getDeviceProfile();
             boolean isAllAppsFolder = mInfo.container == ItemInfo.NO_ID;
             lp.height = isAllAppsFolder
@@ -1183,20 +1199,28 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
         mPreviewItemManager.recomputePreviewDrawingParams();
         Rect bgBounds = new Rect();
         mBackground.getBounds(bgBounds);
-        int textWidth = Math.min(bgBounds.width(), mFolderName.getMeasuredWidth());
+        int textWidth = bgBounds.width();
         if (textWidth <= 0) {
-            textWidth = mFolderName.getMeasuredWidth();
+            return;
         }
-        Paint.FontMetrics fm = mFolderName.getPaint().getFontMetrics();
-        int textHeight = (int) Math.ceil(fm.bottom - fm.top);
 
         float density = mActivity.getDeviceProfile().getWorkspaceProfile().getIconSizePx() / 60.f;
         int gap = Math.round(6f * density);
 
-        int textLeft = bgBounds.left + (bgBounds.width() - textWidth) / 2;
-        int textTop = bgBounds.bottom + gap;
+        // The name is measured against the whole folder during the parent measure pass.
+        // TextView keeps that layout, so shrinking the view here leaves the glyphs offset
+        // inside it. Measure again at the background width so gravity centers the title.
+        mFolderName.measure(
+                MeasureSpec.makeMeasureSpec(textWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        int textHeight = mFolderName.getMeasuredHeight();
+        if (textHeight <= 0) {
+            Paint.FontMetrics fm = mFolderName.getPaint().getFontMetrics();
+            textHeight = (int) Math.ceil(fm.bottom - fm.top);
+        }
 
-        mFolderName.setPadding(0, 0, 0, 0);
+        int textLeft = bgBounds.left;
+        int textTop = bgBounds.bottom + gap;
         mFolderName.layout(textLeft, textTop, textLeft + textWidth, textTop + textHeight);
     }
 

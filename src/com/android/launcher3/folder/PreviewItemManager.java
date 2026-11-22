@@ -196,13 +196,16 @@ public class PreviewItemManager {
                         || mPrevTopPadding != mIcon.getPaddingTop();
 
         if (mIntrinsicIconSize != drawableSize || geometryChanged) {
+            // While a resize gesture is active the pill has to track the span immediately.
+            // The 400ms drop animation restarts on every cell step and lags the finger.
             boolean animateResize =
                     geometryChanged
                             && mIntrinsicIconSize > 0
                             && !mFirstPageParams.isEmpty()
                             && mIcon.isLaidOut()
                             && mPrevUsesWorkspacePreviewLayout
-                            && usesWorkspacePreview;
+                            && usesWorkspacePreview
+                            && !mIcon.isResizing();
 
             Rect previousBackgroundBounds = null;
             FolderPreviewLayout.Snapshot previousSnapshot = null;
@@ -254,6 +257,7 @@ public class PreviewItemManager {
                         previousBackgroundBounds,
                         DROP_IN_ANIMATION_DURATION);
             } else {
+                mIcon.mBackground.cancelBoundsAnimation();
                 updatePreviewItems(false);
             }
         }

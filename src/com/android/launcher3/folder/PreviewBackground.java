@@ -281,6 +281,14 @@ public class PreviewBackground extends DelegatedCellDrawing {
         invalidate();
     }
 
+    void cancelBoundsAnimation() {
+        if (mBoundsAnimator != null) {
+            mBoundsAnimator.cancel();
+            mBoundsAnimator = null;
+        }
+        mBackgroundBounds.set(mTargetBackgroundBounds);
+    }
+
     void getBounds(Rect outBounds) {
         outBounds.set(mBackgroundBounds);
     }
