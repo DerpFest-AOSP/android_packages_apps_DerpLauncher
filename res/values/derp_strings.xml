@@ -298,6 +298,14 @@
     <string name="vessel_shape_title">Vessel</string>
     <!-- label for Rounded Hexagon shape option in customization picker -->
     <string name="rounded_hexagon_shape_title">Rounded Hexagon</string>
+    <!-- label for Diamond shape option in customization picker -->
+    <string name="diamond_shape_title">Diamond</string>
+    <!-- label for Egg shape option in customization picker -->
+    <string name="egg_shape_title">Egg</string>
+    <!-- label for Very sunny shape option in customization picker -->
+    <string name="very_sunny_shape_title">Very sunny</string>
+    <!-- label for Complex clover shape option in customization picker -->
+    <string name="complex_clover_shape_title">Complex clover</string>
 
     <!-- App drawer categories -->
     <string name="others_category_label">Others</string>

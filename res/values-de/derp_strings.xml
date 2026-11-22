@@ -263,6 +263,10 @@
     <string name="teardrop_shape_title">Tropfen</string>
     <string name="vessel_shape_title">Gefäß</string>
     <string name="rounded_hexagon_shape_title">Abgerundetes Sechseck</string>
+    <string name="diamond_shape_title">Diamant</string>
+    <string name="egg_shape_title">Ei</string>
+    <string name="very_sunny_shape_title">Sehr sonnig</string>
+    <string name="complex_clover_shape_title">Komplexes Kleeblatt</string>
 
     <!-- App drawer categories -->
     <string name="others_category_label">Sonstiges</string>
