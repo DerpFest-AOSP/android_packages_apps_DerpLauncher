@@ -1083,8 +1083,9 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
     OnAlarmListener mReorderAlarmListener = new OnAlarmListener() {
         public void onAlarm(Alarm alarm) {
-            mContent.realTimeReorder(mEmptyCellRank, mTargetRank);
-            mEmptyCellRank = mTargetRank;
+            // Advance the gap only as far as icons actually moved. Jumping it to the
+            // finger when a move was skipped leaves the next pass reading an empty cell.
+            mEmptyCellRank = mContent.realTimeReorder(mEmptyCellRank, mTargetRank);
         }
     };
 
@@ -1529,6 +1530,9 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
             View currentDragView;
             if (mIsExternalDrag) {
+                // This write runs before addFolderContent(), which does not touch the DB
+                // while content updates are suppressed.
+                si.clearFreePosition();
                 currentDragView = mContent.createAndAddViewForRank(si, mEmptyCellRank);
 
                 // Actually move the item in the database if it was an external drag. Call this
@@ -1616,6 +1620,9 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         if (!willAcceptItemType(item.itemType)) {
             throw new RuntimeException("tried to add an illegal type into a folder");
         }
+        // Folder contents are ranked. A free coordinate from the desktop must not
+        // stay on the item, or folder reorder treats it as immovable.
+        item.clearFreePosition();
 
         rank = Utilities.boundToRange(rank, 0, mInfo.getContents().size());
         mInfo.getContents().add(rank, item);

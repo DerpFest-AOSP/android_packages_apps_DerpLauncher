@@ -458,7 +458,7 @@ public class FolderPagedView extends PagedView<PageIndicatorDots> implements Cli
         }
         return Math.min(mAllocatedContentSize - 1,
                 pageIndex * mOrganizer.getMaxItemsPerPage()
-                        + sTmpArray[1] * mGridCountX + sTmpArray[0]);
+                        + sTmpArray[1] * reorderCountX() + sTmpArray[0]);
     }
 
     public View getFirstItem() {
@@ -609,19 +609,47 @@ public class FolderPagedView extends PagedView<PageIndicatorDots> implements Cli
     }
 
     /**
-     * Reorders the items such that the {@param empty} spot moves to {@param target}
+     * Columns used to place folder icons. {@link #mGridCountX} is a copy taken when the pages were
+     * built; the organizer is what {@link #arrangeChildren} actually wrote into the layout params.
      */
-    public void realTimeReorder(int empty, int target) {
+    private int reorderCountX() {
+        int countX = mOrganizer.getCountX();
+        return countX > 0 ? countX : mGridCountX;
+    }
+
+    /** Child placed at a page-local rank, using the same mapping as {@link #arrangeChildren}. */
+    private View getChildAtPagePos(CellLayout page, int pagePos) {
+        int countX = reorderCountX();
+        if (page == null || countX <= 0 || pagePos < 0) {
+            return null;
+        }
+        return page.getChildAt(pagePos % countX, pagePos / countX);
+    }
+
+    /**
+     * Slides icons so the empty rank moves from {@code empty} toward {@code target}.
+     *
+     * @return the rank the empty cell actually occupies afterwards. A rank with no icon stops
+     *         the shift there, so the gap cannot run ahead of the cells that still have icons.
+     */
+    public int realTimeReorder(int empty, int target) {
         if (!mViewsBound) {
-            return;
+            return target;
         }
         completePendingPageChanges();
+        if (target == empty) {
+            return target;
+        }
         int delay = 0;
         float delayAmount = START_VIEW_REORDER_DELAY;
 
         // Animation only happens on the current page.
         int pageToAnimate = getNextPage();
         int maxItemsPerPage = mOrganizer.getMaxItemsPerPage();
+        int countX = reorderCountX();
+        if (maxItemsPerPage <= 0 || countX <= 0) {
+            return empty;
+        }
 
         int pageT = target / maxItemsPerPage;
         int pagePosT = target % maxItemsPerPage;
@@ -636,10 +664,7 @@ public class FolderPagedView extends PagedView<PageIndicatorDots> implements Cli
         int moveStart, moveEnd;
         int direction;
 
-        if (target == empty) {
-            // No animation
-            return;
-        } else if (target > empty) {
+        if (target > empty) {
             // Items will move backwards to make room for the empty cell.
             direction = 1;
 
@@ -677,61 +702,66 @@ public class FolderPagedView extends PagedView<PageIndicatorDots> implements Cli
             endPos = pagePosT;
         }
 
-        // Instant moving views.
+        // Gap rank stays on the last cell an icon actually left. A missing icon ends the shift.
+        int gap = empty;
         while (moveStart != moveEnd) {
             int rankToMove = moveStart + direction;
             int p = rankToMove / maxItemsPerPage;
             int pagePos = rankToMove % maxItemsPerPage;
-            int x = pagePos % mGridCountX;
-            int y = pagePos / mGridCountX;
 
             final CellLayout page = getPageAt(p);
-            final View v = page.getChildAt(x, y);
-            if (v != null) {
-                if (pageToAnimate != p) {
-                    page.removeView(v);
-                    addViewForRank(v, (ItemInfo) v.getTag(), moveStart);
-                } else {
-                    // Do a fake animation before removing it.
-                    final int newRank = moveStart;
-                    final float oldTranslateX = v.getTranslationX();
-
-                    Runnable endAction = new Runnable() {
-
-                        @Override
-                        public void run() {
-                            mPendingAnimations.remove(v);
-                            v.setTranslationX(oldTranslateX);
-                            ((CellLayout) v.getParent().getParent()).removeView(v);
-                            addViewForRank(v, (ItemInfo) v.getTag(), newRank);
-                        }
-                    };
-                    v.animate()
-                        .translationXBy((direction > 0 ^ mIsRtl) ? -v.getWidth() : v.getWidth())
-                        .setDuration(REORDER_ANIMATION_DURATION)
-                        .setStartDelay(0)
-                        .withEndAction(endAction);
-                    mPendingAnimations.put(v, endAction);
-                }
+            final View v = getChildAtPagePos(page, pagePos);
+            if (v == null) {
+                return gap;
             }
+            if (pageToAnimate != p) {
+                page.removeView(v);
+                addViewForRank(v, (ItemInfo) v.getTag(), moveStart);
+            } else {
+                // Do a fake animation before removing it.
+                final int newRank = moveStart;
+                final float oldTranslateX = v.getTranslationX();
+
+                Runnable endAction = new Runnable() {
+
+                    @Override
+                    public void run() {
+                        mPendingAnimations.remove(v);
+                        v.setTranslationX(oldTranslateX);
+                        ((CellLayout) v.getParent().getParent()).removeView(v);
+                        addViewForRank(v, (ItemInfo) v.getTag(), newRank);
+                    }
+                };
+                v.animate()
+                    .translationXBy((direction > 0 ^ mIsRtl) ? -v.getWidth() : v.getWidth())
+                    .setDuration(REORDER_ANIMATION_DURATION)
+                    .setStartDelay(0)
+                    .withEndAction(endAction);
+                mPendingAnimations.put(v, endAction);
+            }
+            gap = rankToMove;
             moveStart = rankToMove;
         }
 
         if ((endPos - startPos) * direction <= 0) {
             // No animation
-            return;
+            return gap;
         }
 
         CellLayout page = getPageAt(pageToAnimate);
+        int pageBase = pageToAnimate * maxItemsPerPage;
         for (int i = startPos; i != endPos; i += direction) {
             int nextPos = i + direction;
-            View v = page.getChildAt(nextPos % mGridCountX, nextPos / mGridCountX);
-            if (page.animateChildToPosition(v, i % mGridCountX, i / mGridCountX,
+            View v = getChildAtPagePos(page, nextPos);
+            if (v == null || !page.animateChildToPosition(v, i % countX, i / countX,
                     REORDER_ANIMATION_DURATION, delay, true, true)) {
-                delay += delayAmount;
-                delayAmount *= VIEW_REORDER_DELAY_FACTOR;
+                return gap;
             }
+            gap = pageBase + nextPos;
+            delay += delayAmount;
+            delayAmount *= VIEW_REORDER_DELAY_FACTOR;
         }
+        return gap;
     }
 
     @Override

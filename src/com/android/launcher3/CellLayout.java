@@ -1094,9 +1094,14 @@ public class CellLayout extends ViewGroup {
 
     public boolean animateChildToPosition(final View child, int cellX, int cellY, int duration,
             int delay, boolean permanent, boolean adjustOccupied) {
-        // Free layout keeps every other icon where it is, including ones that share a cell.
-        boolean freeChild = child.getTag() instanceof ItemInfo info && info.hasFreePosition();
-        if (WorkspaceFreeMode.isActive(this) || freeChild) {
+        if (child == null) {
+            return false;
+        }
+        // Free layout keeps workspace icons where they are, including ones that share a cell.
+        // Folder and hotseat pages stay ranked grids. A leftover free coordinate on a folder
+        // item must not refuse the move: the gap rank would advance while the icon stayed,
+        // and the next reorder would read an empty cell.
+        if (WorkspaceFreeMode.isActive(this)) {
             return false;
         }
         ShortcutAndWidgetContainer clc = getShortcutsAndWidgets();

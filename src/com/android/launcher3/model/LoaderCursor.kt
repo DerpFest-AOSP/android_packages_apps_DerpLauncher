@@ -363,6 +363,11 @@ constructor(
         info.freeY = freeY
         info.freeScale = WorkspaceFreeMode.sanitizeScale(freeScale)
         info.freeRotation = WorkspaceFreeMode.sanitizeRotation(freeRotation)
+        // Positive containers are folders and app pairs. Their children are ranked, so a
+        // free coordinate carried in from the desktop must not survive the load.
+        if (container >= 0) {
+            info.clearFreePosition()
+        }
     }
 
     /**
