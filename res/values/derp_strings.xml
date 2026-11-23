@@ -133,6 +133,8 @@
 
     <!-- Icon size -->
     <string name="icon_size_title">Icon size</string>
+    <string name="folder_follows_icon_shape_title">Folders follow icon shape</string>
+    <string name="folder_follows_icon_shape_summary">Draw folder backgrounds with the current icon shape</string>
 
     <!-- Font size -->
     <string name="font_size_title">Font size</string>

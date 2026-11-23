@@ -101,12 +101,17 @@ constructor(
         lifecycle.addCloseable(overlayChangeHandler.addCallback { verifyIconState() })
 
         val prefListener = LauncherPrefChangeListener {
-            if (it == PREF_ICON_SHAPE.sharedPrefKey) verifyIconState()
+            if (
+                it == PREF_ICON_SHAPE.sharedPrefKey ||
+                    it == PREF_FOLDER_FOLLOWS_ICON_SHAPE.sharedPrefKey
+            ) {
+                verifyIconState()
+            }
         }
-        prefs.addListener(prefListener, PREF_ICON_SHAPE)
+        prefs.addListener(prefListener, PREF_ICON_SHAPE, PREF_FOLDER_FOLLOWS_ICON_SHAPE)
         lifecycle.addCloseable(themePreference.forEach(mainExecutor) { verifyIconState() })
         lifecycle.addCloseable {
-            prefs.removeListener(prefListener, PREF_ICON_SHAPE)
+            prefs.removeListener(prefListener, PREF_ICON_SHAPE, PREF_FOLDER_FOLLOWS_ICON_SHAPE)
             iconState.closeController()
         }
     }
@@ -124,7 +129,10 @@ constructor(
             // trigger listeners only for theme change, not shape change
             listeners.forEach { it.onThemeChanged() }
         }
-        if (newState.iconShape != oldState.iconShape) {
+        // Folder shape is read while drawing. Rebind on either change so folders pick it up.
+        if (
+            newState.iconShape != oldState.iconShape || newState.folderShape != oldState.folderShape
+        ) {
             _iconShapeData.dispatchValue(iconShape.createIconShape(iconShapeData.value.pathSize))
         }
     }
@@ -165,10 +173,18 @@ constructor(
                 pickBestShape(iconMask)
             }
 
+        val folderFollowsIconShape = prefs.get(PREF_FOLDER_FOLLOWS_ICON_SHAPE)
         val folderRadius = shapeModel?.folderRadiusRatio ?: 1f
         val folderShape =
-            if (oldState != null && oldState.folderRadius == folderRadius) {
+            if (
+                oldState != null &&
+                    oldState.folderFollowsIconShape == folderFollowsIconShape &&
+                    oldState.folderRadius == folderRadius &&
+                    (!folderFollowsIconShape || oldState.iconMask == iconMask)
+            ) {
                 oldState.folderShape
+            } else if (folderFollowsIconShape) {
+                iconShape
             } else if (folderRadius == 1f) {
                 ShapeDelegate.Circle()
             } else {
@@ -197,6 +213,7 @@ constructor(
         return IconState(
             iconMask = iconMask,
             folderRadius = folderRadius,
+            folderFollowsIconShape = folderFollowsIconShape,
             themeController = iconControllerFactory,
             iconShape = iconShape,
             folderShape = folderShape,
@@ -210,6 +227,7 @@ constructor(
     data class IconState(
         val iconMask: String,
         val folderRadius: Float,
+        val folderFollowsIconShape: Boolean,
         val themeController: IconThemeController?,
         val themeCode: String,
         val iconShape: ShapeDelegate,
@@ -238,6 +256,8 @@ constructor(
 
         @JvmField val INSTANCE = DaggerSingletonObject(LauncherAppComponent::getThemeManager)
         @JvmField val PREF_ICON_SHAPE = backedUpItem("icon_shape_model", "")
+        @JvmField
+        val PREF_FOLDER_FOLLOWS_ICON_SHAPE = backedUpItem("pref_folder_follows_icon_shape", false)
 
         @JvmField val DEFAULT_SHAPE_DELEGATE = pickBestShape(shapeStr = "")
 

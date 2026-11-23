@@ -124,6 +124,8 @@
 
     <!-- Icon size -->
     <string name="icon_size_title">Symbolgröße</string>
+    <string name="folder_follows_icon_shape_title">Ordner folgen der Symbolform</string>
+    <string name="folder_follows_icon_shape_summary">Ordnerhintergrund in der aktuellen Symbolform zeichnen</string>
 
     <!-- Font size -->
     <string name="font_size_title">Schriftgröße</string>

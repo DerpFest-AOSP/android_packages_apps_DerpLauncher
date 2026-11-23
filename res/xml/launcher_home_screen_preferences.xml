@@ -43,6 +43,13 @@
             android:summary="@string/workspace_free_mode_clear_description"
             android:persistent="false" />
 
+        <SwitchPreferenceCompat
+            android:key="pref_folder_follows_icon_shape"
+            android:title="@string/folder_follows_icon_shape_title"
+            android:summary="@string/folder_follows_icon_shape_summary"
+            android:defaultValue="false"
+            android:persistent="true" />
+
         <!--
           LAUNCHER_ADD_NEW_APPS_TO_HOME_SCREEN_ENABLED(613)
           LAUNCHER_ADD_NEW_APPS_TO_HOME_SCREEN_DISABLED(614)
