@@ -5942,6 +5942,7 @@ public abstract class RecentsView<
             }
             if (!(child instanceof TaskView && mRemoteTargetHandles != null)) continue;
             TaskView tv = (TaskView) child;
+            if (tv.getTaskViewId() != mRunningTaskViewId) continue;
             float primaryScale = getPagedOrientationHandler().getPrimaryValue(
                     tv.getScaleX(), tv.getScaleY());
             float primaryTranslation = getPagedOrientationHandler().getPrimaryValue(
@@ -5978,6 +5979,7 @@ public abstract class RecentsView<
             View child = getChildAt(i);
             if (!(child instanceof TaskView && !showAsGrid())) continue;
             TaskView tv = (TaskView) child;
+            if (tv.getTaskViewId() != mRunningTaskViewId) continue;
             TransformParams params = rth.getTransformParams();
             RemoteAnimationTargets targets = params.getTargetSet();
             for (int id : tv.getTaskIds()) {
