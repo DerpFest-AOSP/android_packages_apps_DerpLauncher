@@ -74,10 +74,22 @@ constructor(
                     setVisible(false, false)
                 }
     }
+    private var blurOwnerFolder: Folder? = null
 
     override fun prepareToOpenFolder(folder: Folder) {
         if (!isBlurEnabled()) {
             return
+        }
+
+        val dragLayer = activityContext.dragLayer
+        val width = dragLayer.width
+        val height = dragLayer.height
+        if (width <= 0 || height <= 0) {
+            return
+        }
+        if (blurOwnerFolder !== folder) {
+            blurOwnerFolder?.invalidate()
+            blurOwnerFolder = folder
         }
 
         val folderIcon = folder.folderIcon
@@ -89,29 +101,14 @@ constructor(
             folderName.visibility = View.INVISIBLE
             folderIcon.setIconVisible(false)
 
-            val dragLayer = activityContext.dragLayer
-
-            // Exclude other folders attached to the drag layer to protect against
-            // a possible RenderThread crash
-            val openFolders =
-                (0 until dragLayer.childCount).mapNotNull { dragLayer.getChildAt(it) as? Folder }
-            openFolders.forEach { it.visibility = View.INVISIBLE }
-
+            val canvas = workspaceBlurRenderNode.beginRecording(width, height)
             try {
-                val canvas =
-                    workspaceBlurRenderNode.beginRecording(dragLayer.width, dragLayer.height)
-                try {
-                    dragLayer.draw(canvas)
-                } finally {
-                    workspaceBlurRenderNode.endRecording()
-                }
-                workspaceBlurRenderNode.setPosition(0, 0, dragLayer.width, dragLayer.height)
+                // Floating views draw this blur themselves; recording them would nest the node.
+                dragLayer.drawForBlur(canvas)
             } finally {
-                openFolders.forEach {
-                    it.visibility = View.VISIBLE
-                    it.invalidate()
-                }
+                workspaceBlurRenderNode.endRecording()
             }
+            workspaceBlurRenderNode.setPosition(0, 0, width, height)
         } finally {
             folderName.visibility = folderNameVisibility
             folderIcon.setIconVisible(isIconVisible)
@@ -119,7 +116,8 @@ constructor(
     }
 
     override fun drawFolderBlur(canvas: Canvas, pathWrapper: PathWrapper?, view: View) {
-        if (!isBlurEnabled()) {
+        // The blur node and drawable are shared, so only the folder that captured them draws.
+        if (!isBlurEnabled() || view !== blurOwnerFolder) {
             return
         }
 
@@ -174,7 +172,12 @@ constructor(
         d.draw(canvas)
     }
 
-    override fun folderCloseComplete() {
+    override fun folderCloseComplete(folder: Folder) {
+        // A folder that closed after another one opened must not discard the new capture.
+        if (blurOwnerFolder != null && blurOwnerFolder !== folder) {
+            return
+        }
+        blurOwnerFolder = null
         if (workspaceBlurRenderNode.hasDisplayList()) {
             workspaceBlurRenderNode.discardDisplayList()
         }
