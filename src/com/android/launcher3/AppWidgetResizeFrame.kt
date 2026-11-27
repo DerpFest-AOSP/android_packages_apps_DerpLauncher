@@ -20,10 +20,10 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
-import android.animation.ValueAnimator
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
@@ -299,17 +299,14 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     private val folderResizeHandleTouchRadius: Float
     private val folderResizeHandlePath = Path()
     private val folderResizeHandleLength: Float
+    private val folderBgTemp = Rect()
+    private val folderPointMatrix = Matrix()
+    private val folderInverseMatrix = Matrix()
+    private val folderPoint = FloatArray(2)
 
-    /** Pill rect in screen space at the moment the resize gesture started. */
-    private val folderOutlineDragStartScreen = RectF()
-    private val folderOutlineSnapFromScreen = RectF()
-    private val folderOutlineScreenTmp = RectF()
-    private val folderOutlineDestScreen = RectF()
-    private val windowLocation = IntArray(2)
-    private val folderWindowLocation = IntArray(2)
-    private var folderOutlineDragging = false
-    private var folderOutlineSnapAnimator: ValueAnimator? = null
-    private var folderOutlineSnapFraction = 1f
+    /** Drag-layer position of the frame's local top-left, kept put while the corner is dragged. */
+    private var folderResizePinScreenX = 0f
+    private var folderResizePinScreenY = 0f
 
     private val directionVector = IntArray(2)
     private val lastDirectionVector = IntArray(2)
@@ -470,115 +467,72 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         }
     }
 
+    /**
+     * The stroke is the frame's own border. The frame is sized to the folder background and
+     * rotated with it, so this rect is the pill in the frame's local coordinates.
+     */
     private fun updateFolderResizeGeometry(folderIcon: FolderIcon) {
-        val bgBounds = TempRect
-        folderIcon.getFolderBackgroundBounds(bgBounds)
-        pillScreenRect(folderIcon, bgBounds, folderOutlineDestScreen)
-
-        val screen = folderOutlineScreenTmp
-        when {
-            folderOutlineDragging -> dragOutlineScreenRect(screen)
-            folderOutlineSnapFraction < 1f -> {
-                val t = folderOutlineSnapFraction
-                val from = folderOutlineSnapFromScreen
-                val dest = folderOutlineDestScreen
-                screen.set(
-                    from.left + (dest.left - from.left) * t,
-                    from.top + (dest.top - from.top) * t,
-                    from.right + (dest.right - from.right) * t,
-                    from.bottom + (dest.bottom - from.bottom) * t,
-                )
-            }
-            else -> screen.set(folderOutlineDestScreen)
-        }
-        screenRectToOutlineLocal(screen, folderResizeOutlineBounds)
+        val innerW = (width - 2f * backgroundPadding).coerceAtLeast(0f)
+        val innerH = (height - 2f * backgroundPadding).coerceAtLeast(0f)
+        folderResizeOutlineBounds.set(0f, 0f, innerW, innerH)
 
         folderResizeOutlinePath.reset()
         val cornerRadius =
             min(
                 folderIcon.previewBackgroundCornerRadius,
-                min(folderResizeOutlineBounds.width(), folderResizeOutlineBounds.height()) / 2f,
+                min(innerW, innerH) / 2f,
             )
-        folderResizeOutlinePath.addRoundRect(
-            folderResizeOutlineBounds,
-            cornerRadius,
-            cornerRadius,
-            Path.Direction.CW,
-        )
+        if (innerW > 0f && innerH > 0f) {
+            folderResizeOutlinePath.addRoundRect(
+                folderResizeOutlineBounds,
+                cornerRadius,
+                cornerRadius,
+                Path.Direction.CW,
+            )
+        }
 
         updateFolderResizeHandlePath(cornerRadius)
     }
 
-    /** The folder background in screen pixels. The outline hugs this, not the label. */
-    private fun pillScreenRect(folderIcon: FolderIcon, bgBounds: Rect, out: RectF) {
-        folderIcon.getLocationOnScreen(folderWindowLocation)
-        out.set(
-            folderWindowLocation[0] + bgBounds.left.toFloat(),
-            folderWindowLocation[1] + bgBounds.top.toFloat(),
-            folderWindowLocation[0] + bgBounds.right.toFloat(),
-            folderWindowLocation[1] + bgBounds.bottom.toFloat(),
-        )
+    /** Maps a vector by [degrees] clockwise, matching [View.setRotation]. */
+    private fun mapByRotation(x: Float, y: Float, degrees: Float) {
+        folderPointMatrix.setRotate(degrees)
+        folderPoint[0] = x
+        folderPoint[1] = y
+        folderPointMatrix.mapPoints(folderPoint)
+    }
+
+    /** Drag-layer point to this frame's local coordinates, undoing rotation around the center. */
+    private fun dragLayerToLocal(x: Float, y: Float) {
+        folderPoint[0] = x - left
+        folderPoint[1] = y - top
+        if (rotation != 0f || scaleX != 1f || scaleY != 1f) {
+            folderInverseMatrix.set(matrix)
+            if (folderInverseMatrix.invert(folderInverseMatrix)) {
+                folderInverseMatrix.mapPoints(folderPoint)
+            }
+        }
+    }
+
+    /** Screen position of the frame's local origin, which a right/bottom resize must leave put. */
+    private fun rememberFolderResizePin() {
+        mapByRotation(-width / 2f, -height / 2f, rotation)
+        folderResizePinScreenX = left + width / 2f + folderPoint[0]
+        folderResizePinScreenY = top + height / 2f + folderPoint[1]
     }
 
     /**
-     * Stretch the touch-down pill by the finger delta. The frame's top-left stays put for a
-     * right/bottom resize, so adding the drag delta in screen space keeps the stroke under
-     * the finger between cell snaps.
+     * Grows [lp] from the pinned local origin. With no rotation the left and top stay put.
+     * With rotation the same corner stays on screen while the opposite edges follow the finger.
      */
-    private fun dragOutlineScreenRect(out: RectF) {
-        val start = folderOutlineDragStartScreen
-        out.set(start)
-        if (isRightBorderActive) out.right = start.right + deltaX
-        if (isBottomBorderActive) out.bottom = start.bottom + deltaY
-        if (out.right < out.left + 1f) out.right = out.left + 1f
-        if (out.bottom < out.top + 1f) out.bottom = out.top + 1f
-    }
-
-    /** Maps a screen rect into the coordinate space used after the frame's padding translate. */
-    private fun screenRectToOutlineLocal(screen: RectF, out: RectF) {
-        getLocationOnScreen(windowLocation)
-        val pad = backgroundPadding.toFloat()
-        out.set(
-            screen.left - windowLocation[0] - pad,
-            screen.top - windowLocation[1] - pad,
-            screen.right - windowLocation[0] - pad,
-            screen.bottom - windowLocation[1] - pad,
-        )
-    }
-
-    private fun beginFolderOutlineDrag(folderIcon: FolderIcon) {
-        folderOutlineSnapAnimator?.cancel()
-        folderOutlineSnapFraction = 1f
-        val bgBounds = TempRect
-        folderIcon.getFolderBackgroundBounds(bgBounds)
-        pillScreenRect(folderIcon, bgBounds, folderOutlineDragStartScreen)
-        folderOutlineDragging = true
-    }
-
-    private fun beginFolderOutlineSnap() {
-        if (!folderOutlineDragging) return
-        dragOutlineScreenRect(folderOutlineSnapFromScreen)
-        folderOutlineDragging = false
-        folderOutlineSnapAnimator?.cancel()
-        folderOutlineSnapFraction = 0f
-        folderOutlineSnapAnimator =
-            ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = SNAP_DURATION_MS.toLong()
-                addUpdateListener {
-                    folderOutlineSnapFraction = it.animatedValue as Float
-                    invalidate()
-                }
-                addListener(
-                    object : AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(animation: Animator) {
-                            if (folderOutlineSnapAnimator == animation) {
-                                folderOutlineSnapFraction = 1f
-                            }
-                        }
-                    }
-                )
-                start()
-            }
+    private fun placeFolderFrameForSize(lp: BaseDragLayer.LayoutParams) {
+        mapByRotation(-lp.width / 2f, -lp.height / 2f, rotation)
+        val centerX = folderResizePinScreenX - folderPoint[0]
+        val centerY = folderResizePinScreenY - folderPoint[1]
+        lp.x = Math.round(centerX - lp.width / 2f)
+        lp.y = Math.round(centerY - lp.height / 2f)
+        pivotX = lp.width / 2f
+        pivotY = lp.height / 2f
     }
 
     private fun setCornerRadiusFromWidget(widgetView: LauncherAppWidgetHostView) {
@@ -814,7 +768,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             val folderTarget = resizeTarget as? FolderResizeTarget
             if (folderTarget != null) {
                 folderTarget.folderIcon.setIsResizing(true)
-                beginFolderOutlineDrag(folderTarget.folderIcon)
+                rememberFolderResizePin()
             }
             dragHandles.left.alpha = if (isLeftBorderActive) VISIBLE_ALPHA else DIMMED_ALPHA
             dragHandles.right.alpha = if (isRightBorderActive) VISIBLE_ALPHA else DIMMED_ALPHA
@@ -822,11 +776,17 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             dragHandles.bottom.alpha = if (isBottomBorderActive) VISIBLE_ALPHA else DIMMED_ALPHA
         }
 
+        // Folder deltas are in the folder's own axes, so the screen edge of the layout box is
+        // not the limit. A rotated folder must still be able to grow by a full page.
+        val rotatedFolder = resizeTarget is FolderResizeTarget && rotation != 0f
         when {
             isLeftBorderActive -> deltaXRange.set(start = -left, end = width - 2 * touchTargetWidth)
 
             isRightBorderActive ->
-                deltaXRange.set(start = 2 * touchTargetWidth - width, end = dragLayer.width - right)
+                deltaXRange.set(
+                    start = 2 * touchTargetWidth - width,
+                    end = if (rotatedFolder) dragLayer.width else dragLayer.width - right,
+                )
 
             else -> deltaXRange.reset()
         }
@@ -838,7 +798,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             isBottomBorderActive ->
                 deltaYRange.set(
                     start = 2 * touchTargetWidth - height,
-                    end = dragLayer.height - bottom,
+                    end = if (rotatedFolder) dragLayer.height else dragLayer.height - bottom,
                 )
 
             else -> deltaYRange.reset()
@@ -871,6 +831,10 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         )
         lp.y = tempRange1.start
         lp.height = tempRange1.size()
+
+        if (resizeTarget is FolderResizeTarget) {
+            placeFolderFrameForSize(lp)
+        }
 
         resizeTargetIfNeeded(onDismiss = false)
 
@@ -1048,9 +1012,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     }
 
     private fun onTouchUp() {
-        if (::resizeTarget.isInitialized && resizeTarget is FolderResizeTarget) {
-            beginFolderOutlineSnap()
-        }
         val dp = launcher.deviceProfile
         val xThreshold = cellLayout.cellWidth + dp.workspaceProfile.cellLayoutBorderSpacePx.x
         val yThreshold = cellLayout.cellHeight + dp.workspaceProfile.cellLayoutBorderSpacePx.y
@@ -1068,6 +1029,11 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
      * relative to the [DragLayer].
      */
     private fun getSnappedRectRelativeToDragLayer(out: Rect) {
+        val folderTarget = resizeTarget as? FolderResizeTarget
+        if (folderTarget != null) {
+            fillFolderFrameRect(folderTarget.folderIcon, out)
+            return
+        }
         val scale = resizeTarget.visualScale
         dragLayer.getViewRectRelativeToSelf(resizeTarget.view, out)
 
@@ -1080,6 +1046,30 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         out.top = y
         out.right = out.left + width
         out.bottom = out.top + height
+    }
+
+    /**
+     * Frame around the folder background, in drag-layer pixels, before rotation. The center is
+     * the background's transformed center, so a free-layout move, scale, or rotation still lands
+     * the frame on the folder instead of on the portrait cell.
+     */
+    private fun fillFolderFrameRect(folderIcon: FolderIcon, out: Rect) {
+        folderIcon.getFolderBackgroundBounds(folderBgTemp)
+        val bg = folderBgTemp
+        if (bg.width() <= 0 || bg.height() <= 0) {
+            dragLayer.getViewRectRelativeToSelf(folderIcon, out)
+            out.inset(-backgroundPadding, -backgroundPadding)
+            return
+        }
+        folderPoint[0] = bg.exactCenterX()
+        folderPoint[1] = bg.exactCenterY()
+        val scale = abs(dragLayer.getDescendantCoordRelativeToSelf(folderIcon, folderPoint))
+        val frameW = Math.round(bg.width() * scale) + 2 * backgroundPadding
+        val frameH = Math.round(bg.height() * scale) + 2 * backgroundPadding
+        out.left = Math.round(folderPoint[0] - frameW / 2f)
+        out.top = Math.round(folderPoint[1] - frameH / 2f)
+        out.right = out.left + frameW
+        out.bottom = out.top + frameH
     }
 
     private fun snapToTarget(animate: Boolean) {
@@ -1108,6 +1098,12 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             }
 
         val lp = layoutParams as BaseDragLayer.LayoutParams
+        val folderTarget = resizeTarget as? FolderResizeTarget
+        if (folderTarget != null) {
+            rotation = folderTarget.folderIcon.rotation
+            pivotX = newWidth / 2f
+            pivotY = newHeight / 2f
+        }
         val pairedCellLayout: CellLayout?
         if (cellLayout.parent is Workspace<*>) {
             val workspace = cellLayout.parent as Workspace<*>
@@ -1190,7 +1186,17 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 
         getHitRect(hitRect)
         if (hitRect.contains(x, y)) {
-            if (beginResizeIfPointInRegion(x - left, y - top)) {
+            val localX: Int
+            val localY: Int
+            if (::resizeTarget.isInitialized && resizeTarget is FolderResizeTarget) {
+                dragLayerToLocal(x.toFloat(), y.toFloat())
+                localX = Math.round(folderPoint[0])
+                localY = Math.round(folderPoint[1])
+            } else {
+                localX = x - left
+                localY = y - top
+            }
+            if (beginResizeIfPointInRegion(localX, localY)) {
                 xDown = x
                 yDown = y
                 return true
@@ -1217,14 +1223,16 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             MotionEvent.ACTION_MOVE -> {
                 // We want to close any open popups when resizing a widget.
                 getOpen(launcher)?.close(/* animate= */ true)
-                visualizeResizeForDelta(deltaX = x - xDown, deltaY = y - yDown)
+                val (localDx, localDy) = folderResizeDelta(x - xDown, y - yDown)
+                visualizeResizeForDelta(deltaX = localDx, deltaY = localDy)
             }
 
             MotionEvent.ACTION_CANCEL,
             MotionEvent.ACTION_UP -> {
                 // Apply the final span before clearing the resize flag, so the last step
                 // does not start the preview drop animation.
-                visualizeResizeForDelta(deltaX = x - xDown, deltaY = y - yDown)
+                val (localDx, localDy) = folderResizeDelta(x - xDown, y - yDown)
+                visualizeResizeForDelta(deltaX = localDx, deltaY = localDy)
                 onTouchUp()
                 (resizeTarget as? FolderResizeTarget)?.folderIcon?.setIsResizing(false)
                 xDown = 0
@@ -1264,9 +1272,24 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     // When dragging we should ignore touch.
     private fun shouldIgnoreTouch(): Boolean = launcher.dragController.isDragging
 
+    /** Finger movement along the folder's own edges. Upright folders keep screen deltas. */
+    private fun folderResizeDelta(dx: Int, dy: Int): Pair<Int, Int> {
+        if (!::resizeTarget.isInitialized || resizeTarget !is FolderResizeTarget || rotation == 0f) {
+            return dx to dy
+        }
+        mapByRotation(dx.toFloat(), dy.toFloat(), -rotation)
+        return Math.round(folderPoint[0]) to Math.round(folderPoint[1])
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (::resizeTarget.isInitialized && resizeTarget is FolderResizeTarget && w > 0 && h > 0) {
+            pivotX = w / 2f
+            pivotY = h / 2f
+        }
+    }
+
     override fun handleClose(animate: Boolean) {
-        folderOutlineDragging = false
-        folderOutlineSnapAnimator?.cancel()
         try {
             Trace.beginSection("closeAppWidgetResizeFrame")
             // Mark the frame as closed before removing it from drag layer so drag layer knows not
@@ -1568,6 +1591,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
                         .asContext()
                         .getString(R.string.folder_frame_name, folderInfo.title)
                 (layoutParams as BaseDragLayer.LayoutParams).customPosition = true
+                snapToTarget(false)
             }
 
             dragLayer.addView(frame)
