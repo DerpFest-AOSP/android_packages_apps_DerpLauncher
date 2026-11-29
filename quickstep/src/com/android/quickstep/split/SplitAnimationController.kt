@@ -74,6 +74,7 @@ import com.android.quickstep.views.RecentsViewContainer
 import com.android.quickstep.views.SplitInstructionsView
 import com.android.quickstep.views.TaskContainer
 import com.android.quickstep.views.TaskView
+import com.android.systemui.shared.system.QuickStepContract
 import com.android.wm.shell.shared.TransitionUtil
 import java.util.Optional
 import java.util.function.Supplier
@@ -761,7 +762,7 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
         // If launching an app pair from Taskbar inside of an app context (no access to Launcher),
         // use the scale-up animation
         if (launchingIconView.context is TaskbarActivityContext) {
-            composeScaleUpLaunchAnimation(transitionInfo, t, finishCallback)
+            composeScaleUpLaunchAnimation(transitionInfo, t, finishCallback, windowRadius)
             return
         }
 
@@ -887,7 +888,12 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
         // If launching an app pair from Taskbar inside of an app context (no access to Launcher),
         // use the scale-up animation
         if (launchingIconView.context is TaskbarActivityContext) {
-            composeScaleUpLaunchAnimation(transitionInfo, t, finishCallback)
+            composeScaleUpLaunchAnimation(
+                transitionInfo,
+                t,
+                finishCallback,
+                QuickStepContract.getWindowCornerRadius(launchingIconView.context),
+            )
             return
         }
 
@@ -1069,14 +1075,27 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
         transitionInfo: TransitionInfo,
         t: Transaction,
         finishCallback: Runnable,
+        cornerRadius: Float,
     ) {
+        val splitTree: Pair<Change, List<Change>>? = extractTopParentAndChildren(transitionInfo)
+        if (splitTree == null) {
+            Log.w(TAG, "Could not find a split root candidate, falling back to fade-in")
+            composeFadeInSplitLaunchAnimator(
+                splitSelectStateController.initialTaskId,
+                splitSelectStateController.secondTaskId,
+                transitionInfo,
+                t,
+                finishCallback,
+                cornerRadius,
+            )
+            return
+        }
+
         val launchAnimation = AnimatorSet()
         val progressUpdater = ValueAnimator.ofFloat(0f, 1f)
         progressUpdater.setDuration(QuickstepTransitionManager.APP_LAUNCH_DURATION)
         progressUpdater.interpolator = Interpolators.EMPHASIZED
 
-        val splitTree: Pair<Change, List<Change>>? = extractTopParentAndChildren(transitionInfo)
-        check(splitTree != null) { "Could not find a split root candidate" }
         val rootCandidate = splitTree.first
         val stageRootTaskIds: Set<Int> = splitTree.second.map { it.taskInfo!!.taskId }.toSet()
         val leafTasks: List<Change> =

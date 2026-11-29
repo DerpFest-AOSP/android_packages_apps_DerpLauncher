@@ -462,7 +462,7 @@ class SplitAnimationControllerTest {
         whenever(mockAppPairIcon.context).thenReturn(mockTaskbarActivityContext)
         doNothing()
             .whenever(spySplitAnimationController)
-            .composeScaleUpLaunchAnimation(any(), any(), any())
+            .composeScaleUpLaunchAnimation(any(), any(), any(), any())
         doReturn(SplitAnimationController.SplitLaunchKind.SPLIT)
             .whenever(spySplitAnimationController)
             .getSplitLaunchKind(any(), any())
@@ -482,7 +482,7 @@ class SplitAnimationControllerTest {
             1f, /* cornerRadius */
         )
 
-        verify(spySplitAnimationController).composeScaleUpLaunchAnimation(any(), any(), any())
+        verify(spySplitAnimationController).composeScaleUpLaunchAnimation(any(), any(), any(), any())
     }
 
     @Test
@@ -491,7 +491,7 @@ class SplitAnimationControllerTest {
         whenever(mockAppPairIcon.context).thenReturn(mockTaskbarActivityContext)
         doNothing()
             .whenever(spySplitAnimationController)
-            .composeScaleUpLaunchAnimation(any(), any(), any())
+            .composeScaleUpLaunchAnimation(any(), any(), any(), any())
         doReturn(SplitAnimationController.SplitLaunchKind.FULLSCREEN_FIRST)
             .whenever(spySplitAnimationController)
             .getSplitLaunchKind(any(), any())
@@ -511,7 +511,7 @@ class SplitAnimationControllerTest {
             1f, /* cornerRadius */
         )
 
-        verify(spySplitAnimationController).composeScaleUpLaunchAnimation(any(), any(), any())
+        verify(spySplitAnimationController).composeScaleUpLaunchAnimation(any(), any(), any(), any())
     }
 
     @Test
