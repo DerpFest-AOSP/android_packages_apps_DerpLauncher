@@ -33,16 +33,17 @@ public class ThirdPartyIconProvider extends IconProvider {
                     () -> super.getIcon(info, appInfo, iconDpi);
             Drawable icon = ThirdPartyIconUtils.getByKey(mContext, key, iconDpi, fallback);
             if (icon != null) {
-                boolean followTheme = IconPackManager.get(mContext).isThemedPack(
-                        IconDatabase.getByComponent(mContext, key));
-                if (followTheme) {
+                if (IconPackManager.get(mContext).isThemedPack(
+                        IconDatabase.getByComponent(mContext, key))) {
                     // The pack's own resources keep the accent from when they were first loaded.
                     // Paint with the launcher palette, which updates as soon as the accent changes.
+                    // The icon stays a normal pack raster. The themed-icon delegate would paint a
+                    // white square behind it.
                     applyThemedPackColors(icon);
                 }
                 Drawable wrapped = ExtendedBitmapDrawable.wrap(
                         mContext.getResources(), icon, true);
-                return new IconPackDrawable(wrapped != null ? wrapped : icon, followTheme);
+                return new IconPackDrawable(wrapped != null ? wrapped : icon);
             }
         }
         return super.getIcon(info, appInfo, iconDpi);
