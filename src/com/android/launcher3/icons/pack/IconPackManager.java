@@ -62,8 +62,11 @@ public class IconPackManager extends BroadcastReceiver {
         return sInstance;
     }
 
+    private static final String META_DATA_THEMED = "org.derpfest.iconpack.THEMED";
+
     private final Context mContext;
     private final Map<String, IconPack> mProviders = new HashMap<>();
+    private final Map<String, Boolean> mThemedPacks = new HashMap<>();
     private final Handler mHandler = new Handler(MODEL_EXECUTOR.getLooper());
 
     private IconPackManager(Context context) {
@@ -106,7 +109,31 @@ public class IconPackManager extends BroadcastReceiver {
         }
     }
 
+    /**
+     * Packs that paint with the system accent. Their drawables resolve that color when inflated,
+     * so a cached bitmap keeps the previous accent until it is themed like a monochrome icon.
+     */
+    public boolean isThemedPack(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        Boolean cached = mThemedPacks.get(packageName);
+        if (cached != null) {
+            return cached;
+        }
+        boolean themed = false;
+        try {
+            ApplicationInfo info = mContext.getPackageManager().getApplicationInfo(
+                    packageName, PackageManager.GET_META_DATA);
+            themed = info.metaData != null && info.metaData.getBoolean(META_DATA_THEMED);
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        mThemedPacks.put(packageName, themed);
+        return themed;
+    }
+
     private void reloadProviders() {
+        mThemedPacks.clear();
         PackageManager pm = mContext.getPackageManager();
         Set<ResolveInfo> info = new HashSet<>();
         for (Intent intent : ICON_INTENTS) {

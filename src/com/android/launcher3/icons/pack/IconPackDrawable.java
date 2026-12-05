@@ -22,7 +22,19 @@ import com.android.launcher3.icons.IconPackArtwork;
 
 /** Marks user-supplied artwork that must retain its shape and transparency. */
 public final class IconPackDrawable extends DrawableWrapper implements IconPackArtwork {
+    private final boolean mFollowSystemTheme;
+
     public IconPackDrawable(Drawable drawable) {
+        this(drawable, false);
+    }
+
+    public IconPackDrawable(Drawable drawable, boolean followSystemTheme) {
         super(drawable);
+        mFollowSystemTheme = followSystemTheme;
+    }
+
+    @Override
+    public boolean followsSystemTheme() {
+        return mFollowSystemTheme;
     }
 }

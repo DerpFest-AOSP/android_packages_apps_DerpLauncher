@@ -87,8 +87,9 @@ public class LauncherIconProvider extends ThirdPartyIconProvider {
     @Override
     public PersistedItemState getStateForApp(ApplicationInfo info) {
         // Force one refresh of rasters made before pack artwork was drawn as-is.
+        // v2: themed packs are recolored from the current accent, so older rasters are stale.
         PersistedItemState state = super.getStateForApp(info)
-                .withAdditionalValues("icon-pack-artwork-v1");
+                .withAdditionalValues("icon-pack-theme-v2");
         // The theme preference is already in the cache key. The fallback map is not,
         // so apps that gain an inbuilt monochrome icon must be named here too.
         if (info != null && getThemedIconMap().containsKey(info.packageName)) {
