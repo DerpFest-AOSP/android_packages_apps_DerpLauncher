@@ -1677,11 +1677,17 @@ public abstract class AbsSwipeUpHandler<
                 if (mRecentsView.getNextPage() != nearestPage) {
                     // We shouldn't really scroll to the next page when swiping up to recents.
                     // Only allow settling on the next page if it's nearest to the center.
-                    mRecentsView.snapToPage(nearestPage, Math.toIntExact(duration));
+                    // Scale the settle duration to the distance left to scroll (1ms per px), so
+                    // far pages don't get squeezed into the swipe duration.
+                    mRecentsView.snapToPage(nearestPage, Math.toIntExact(Math.max(duration,
+                            Math.abs(mRecentsView.getScrollDelta(nearestPage)))));
                     isScrolling = true;
                 }
                 if (mRecentsView.getScroller().getDuration() > MAX_SWIPE_DURATION) {
-                    mRecentsView.snapToPage(mRecentsView.getNextPage(), (int) MAX_SWIPE_DURATION);
+                    // Re-read the next page: the snap above may have changed it.
+                    int nextPage = mRecentsView.getNextPage();
+                    mRecentsView.snapToPage(nextPage, Math.toIntExact(Math.min(MAX_SWIPE_DURATION,
+                            Math.abs(mRecentsView.getScrollDelta(nextPage)))));
                     isScrolling = true;
                 }
                 if (!mGestureState.isHandlingAtomicEvent() || isScrolling) {
