@@ -401,6 +401,16 @@ constructor(
             applyScale()
         }
 
+    // Scale computed from the task's distance to the centre while scrolling overview on phones
+    // (see RecentsView#doScrollScale). It is deliberately not reset in resetViewTransforms(), as
+    // that is called while quick switching; RecentsView recomputes it on every scroll and layout.
+    var curveScale = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            applyScale()
+        }
+
     private var dismissTranslationX = 0f
         set(value) {
             field = value
@@ -1794,15 +1804,12 @@ constructor(
     fun getSizeAdjustment(fullscreenEnabled: Boolean) = if (fullscreenEnabled) nonGridScale else 1f
 
     private fun applyScale() {
-        /* This is now only for grid mode on tablets. Unconditionally calling this breaks
-         * our overview scrolling animation. Block this method, otherwise we have to
-         * introduce a multivalue scale fusion class to handle this. */
-        if (!container.deviceProfile.deviceProperties.isLargeScreen) return
         val scale =
             persistentScale *
                 dismissScale *
                 animateToIconScale *
-                Utilities.mapRange(modalness, 1f, modalScale)
+                Utilities.mapRange(modalness, 1f, modalScale) *
+                curveScale
         scaleX = scale
         scaleY = scale
         updateFullscreenParams()

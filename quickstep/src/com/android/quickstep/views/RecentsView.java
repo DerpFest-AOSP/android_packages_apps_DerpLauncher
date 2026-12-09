@@ -430,7 +430,7 @@ public abstract class RecentsView<
      */
     private boolean isPerTaskScrollScaleActive() {
         TaskView running = getRunningTaskView();
-        return running != null && Math.abs(running.getScaleX() - 1f) > 1e-3f;
+        return running != null && Math.abs(running.getCurveScale() - 1f) > 1e-3f;
     }
 
     /** Same as normal SCALE_PROPERTY, but also updates page offsets that depend on this scale. */
@@ -638,8 +638,7 @@ public abstract class RecentsView<
                 for (int i = 0; i < count; i++) {
                     View child = getChildAt(i);
                     if (child instanceof TaskView taskView) {
-                        taskView.setScaleX(1f);
-                        taskView.setScaleY(1f);
+                        taskView.setCurveScale(1f);
                         taskView.setTranslationZ(0f);
                         taskView.setRotationY(0f);
                     }
@@ -5898,14 +5897,52 @@ public abstract class RecentsView<
         }
     }
 
+    private boolean isScrollScaleEnabled() {
+        return isPageScrollsInitialized() && !showAsGrid()
+                && !mContainer.getDeviceProfile().getDeviceProperties().isLargeScreen()
+                && !"default".equals(mRecentsStyle);
+    }
+
+    /** Returns the scroll position that scroll scale should be measured against. */
+    private int getScrollScaleScroll() {
+        //nick@lmo-20231004 if rotating launcher is enabled, rotation works differently
+        // There are many edge cases (going from landscape app to recents, rotating in recents etc)
+        boolean touchInLandscape = mOrientationState.getTouchRotation() != ROTATION_0
+                && mOrientationState.getTouchRotation() != ROTATION_180;
+        boolean layoutInLandscape = mOrientationState.getRecentsActivityRotation() != ROTATION_0
+                && mOrientationState.getRecentsActivityRotation() != ROTATION_180;
+        boolean canRotateRecents = mOrientationState.isRecentsActivityRotationAllowed();
+        return !canRotateRecents && touchInLandscape && !layoutInLandscape
+                ? getScrollY() : getScrollX();
+    }
+
+    /**
+     * Scales a page down as it moves away from the centre of the screen. TaskViews take the scale
+     * through {@link TaskView#setCurveScale}, so it composes with their dismiss, modal and
+     * animate-to-icon scales instead of overwriting them.
+     */
+    private void applyScrollScale(View child, int index, int curScroll) {
+        int scaleArea = child.getWidth() + mPageSpacing;
+        int childPosition = mPageScrolls[index];
+        TaskView taskView = child instanceof TaskView tv ? tv : null;
+        if (taskView != null) {
+            childPosition += Math.round(
+                    taskView.getPrimaryDismissTranslationProperty().get(taskView));
+        }
+        int scrollDelta = Math.abs(curScroll - childPosition);
+        float scale = scrollDelta >= scaleArea
+                ? mScrollScale
+                : mapToRange(scrollDelta, 0, scaleArea, 1f, mScrollScale, LINEAR);
+        if (taskView != null) {
+            taskView.setCurveScale(scale);
+        } else {
+            child.setScaleX(scale);
+            child.setScaleY(scale);
+        }
+    }
+
     protected void doScrollScale() {
-        if ("default".equals(mRecentsStyle)) {
-            return;
-        }
-        if (showAsGrid() || mContainer.getDeviceProfile().getDeviceProperties().isLargeScreen()) {
-            return;
-        }
-        if (!isPageScrollsInitialized()) {
+        if (!isScrollScaleEnabled()) {
             return;
         }
         if (isStackRecentsStyleActive()) {
@@ -5913,38 +5950,11 @@ public abstract class RecentsView<
             return;
         }
 
-        //nick@lmo-20231004 if rotating launcher is enabled, rotation works differently
-        // There are many edge cases (going from landscape app to recents, rotating in recents etc)
-        boolean touchInLandscape = mOrientationState.getTouchRotation() != ROTATION_0
-                                && mOrientationState.getTouchRotation() != ROTATION_180;
-        boolean layoutInLandscape = mOrientationState.getRecentsActivityRotation() != ROTATION_0
-                                && mOrientationState.getRecentsActivityRotation() != ROTATION_180;
-        boolean canRotateRecents = mOrientationState.isRecentsActivityRotationAllowed();
+        int curScroll = getScrollScaleScroll();
         int childCount = Math.min(mPageScrolls.length, getChildCount());
-        int curScroll = !canRotateRecents && touchInLandscape && !layoutInLandscape
-                             ? getScrollY() : getScrollX();
-
         for (int i = 0; i < childCount; i++) {
             View child = getChildAt(i);
-            int scaleArea = child.getWidth() + mPageSpacing;
-            int childPosition = mPageScrolls[i];
-            if (child instanceof TaskView) {
-                TaskView taskView = (TaskView) child;
-                childPosition += Math.round(
-                        taskView.getPrimaryDismissTranslationProperty().get(taskView));
-            }
-            int scrollDelta = Math.abs(curScroll - childPosition);
-            float oldScale = child.getScaleX();
-            float newScale = scrollDelta > scaleArea
-                    ? mScrollScale
-                    : mapToRange(scrollDelta, 0, scaleArea, 1f, mScrollScale, LINEAR);
-            if (oldScale != newScale) {
-                child.setScaleX(newScale);
-                child.setScaleY(newScale);
-                if (child instanceof TaskView) {
-                    ((TaskView) child).updateFullscreenParams();
-                }
-            }
+            applyScrollScale(child, i, curScroll);
             if (!(child instanceof TaskView && mRemoteTargetHandles != null)) continue;
             TaskView tv = (TaskView) child;
             if (tv.getTaskViewId() != mRunningTaskViewId) continue;
@@ -5971,12 +5981,7 @@ public abstract class RecentsView<
     }
 
     public float getScrollScale(RemoteTargetHandle rth) {
-        if (rth == null || "default".equals(mRecentsStyle)
-                || showAsGrid()
-                || mContainer.getDeviceProfile().getDeviceProperties().isLargeScreen()) {
-            return 1f;
-        }
-        if (!isPageScrollsInitialized()) {
+        if (rth == null || !isScrollScaleEnabled()) {
             return 1f;
         }
         int childCount = Math.min(mPageScrolls.length, getChildCount());
@@ -5997,6 +6002,18 @@ public abstract class RecentsView<
             }
         }
         return 1f;
+    }
+
+    /** Writes a recents-style scale without dropping dismiss, modal, or icon scale. */
+    private void setOverviewCardScale(View child, float scale) {
+        if (child instanceof TaskView taskView) {
+            taskView.setCurveScale(scale);
+            return;
+        }
+        if (child.getScaleX() != scale) {
+            child.setScaleX(scale);
+            child.setScaleY(scale);
+        }
     }
 
     private void doStackScrollScale() {
@@ -6084,10 +6101,7 @@ public abstract class RecentsView<
             }
 
             if (!styleApplied) {
-                if (child.getScaleX() != baseScale) {
-                    child.setScaleX(baseScale);
-                    child.setScaleY(baseScale);
-                }
+                setOverviewCardScale(child, baseScale);
                 if (taskView != null) {
                     if (child.getTranslationZ() != 0f) {
                         child.setTranslationZ(0f);
@@ -6147,18 +6161,12 @@ public abstract class RecentsView<
             }
             float stackScaleFactor = Math.max(0.75f, 1f - (excess / (childSize * 2.5f)) * 0.15f);
             float finalScale = baseScale * (1f - (1f - stackScaleFactor) * overlapFactor);
-            if (child.getScaleX() != finalScale) {
-                child.setScaleX(finalScale);
-                child.setScaleY(finalScale);
-            }
+            setOverviewCardScale(child, finalScale);
         } else {
             if (child.getTranslationZ() != 0f) {
                 child.setTranslationZ(0f);
             }
-            if (child.getScaleX() != baseScale) {
-                child.setScaleX(baseScale);
-                child.setScaleY(baseScale);
-            }
+            setOverviewCardScale(child, baseScale);
         }
     }
 
@@ -6181,10 +6189,7 @@ public abstract class RecentsView<
                 taskView.setColorTint(0.3f * depthProgress * overlapFactor, Color.BLACK);
                 float stackScaleFactor = 1f - (depthProgress * 0.15f);
                 float finalScale = baseScale * (1f - (1f - stackScaleFactor) * overlapFactor);
-                if (child.getScaleX() != finalScale) {
-                    child.setScaleX(finalScale);
-                    child.setScaleY(finalScale);
-                }
+                setOverviewCardScale(child, finalScale);
                 return;
             }
         }
@@ -6193,10 +6198,7 @@ public abstract class RecentsView<
             child.setTranslationZ(0f);
         }
         taskView.setColorTint(0f, 0);
-        if (child.getScaleX() != baseScale) {
-            child.setScaleX(baseScale);
-            child.setScaleY(baseScale);
-        }
+        setOverviewCardScale(child, baseScale);
     }
 
     private void applyOxygenStyle(TaskView taskView, View child, float dist, float absDist,
@@ -6214,20 +6216,14 @@ public abstract class RecentsView<
             }
             float stackScaleFactor = Math.max(0.85f, 1f - (excess / (childSize * 3f)) * 0.1f);
             float finalScale = baseScale * (1f - (1f - stackScaleFactor) * overlapFactor);
-            if (child.getScaleX() != finalScale) {
-                child.setScaleX(finalScale);
-                child.setScaleY(finalScale);
-            }
+            setOverviewCardScale(child, finalScale);
             return;
         }
 
         if (child.getTranslationZ() != 0f) {
             child.setTranslationZ(0f);
         }
-        if (child.getScaleX() != baseScale) {
-            child.setScaleX(baseScale);
-            child.setScaleY(baseScale);
-        }
+        setOverviewCardScale(child, baseScale);
     }
 
     public boolean isOverlapStyleActive() {

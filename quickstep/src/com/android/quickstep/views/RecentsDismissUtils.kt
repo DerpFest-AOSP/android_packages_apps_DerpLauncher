@@ -738,7 +738,7 @@ constructor(
                         )
                         .setSpring(createExpressiveGridReflowSpringForce(taskReflowTarget))
                         .setStartValue(startValue)
-                // The carousel scale is driven by distance from the centre, so it has to be
+                // The scroll scale is driven by distance from the centre, so it has to be
                 // recomputed as the task translates into the gap.
                 taskViewSpringAnimation.addUpdateListener { _, _, _ ->
                     recentsView.refreshScrollStyle()
