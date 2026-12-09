@@ -212,6 +212,10 @@ public abstract class AbsSwipeUpHandler<
     // Fraction of the scroll and transform animation in which the current task fades out
     private static final float KQS_TASK_FADE_ANIMATION_FRACTION = 0.4f;
 
+    // Minimum duration of the parallel background (scrim + depth) animation on release, so it
+    // settles together with the system navigation handle fade.
+    private static final long PARALLEL_ANIM_MIN_DURATION = 250;
+
     protected final RecentsAnimationDeviceState mDeviceState;
     protected final BaseContainerInterface<STATE, RECENTS_CONTAINER> mContainerInterface;
     protected final InputConsumerProxy mInputConsumerProxy;
@@ -1842,7 +1846,7 @@ public abstract class AbsSwipeUpHandler<
                     mActivityRestartListener);
 
             mParallelRunningAnim = mContainerInterface.getParallelAnimationToGestureEndTarget(
-                    mGestureState.getEndTarget(), duration,
+                    mGestureState.getEndTarget(), Math.max(duration, PARALLEL_ANIM_MIN_DURATION),
                     mTaskAnimationManager.getCurrentCallbacks());
             if (mParallelRunningAnim != null) {
                 mParallelRunningAnim.addListener(new AnimatorListenerAdapter() {

@@ -16,11 +16,12 @@
 package com.android.quickstep;
 
 import static com.android.app.animation.Interpolators.ACCELERATE_2;
+import static com.android.app.animation.Interpolators.DECELERATE;
 import static com.android.app.animation.Interpolators.INSTANT;
-import static com.android.app.animation.Interpolators.LINEAR;
 import static com.android.launcher3.LauncherAnimUtils.SCRIM_COLORS;
 import static com.android.launcher3.MotionEventsUtils.isTrackpadMultiFingerSwipe;
 import static com.android.launcher3.desktop.DesktopStateProvider.getDesktopState;
+import static com.android.launcher3.util.MultiPropertyFactory.MULTI_PROPERTY_VALUE;
 import static com.android.quickstep.AbsSwipeUpHandler.RECENTS_ATTACH_DURATION;
 import static com.android.quickstep.GestureState.GestureEndTarget.HOME;
 import static com.android.quickstep.GestureState.GestureEndTarget.LAST_TASK;
@@ -52,6 +53,7 @@ import androidx.annotation.UiThread;
 import com.android.launcher3.DeviceProfile;
 import com.android.launcher3.R;
 import com.android.launcher3.display.DisplayController;
+import com.android.launcher3.statehandlers.DepthController;
 import com.android.launcher3.statehandlers.DesktopVisibilityController;
 import com.android.launcher3.statemanager.BaseState;
 import com.android.launcher3.statemanager.StatefulContainer;
@@ -100,6 +102,10 @@ public abstract class BaseContainerInterface<STATE_TYPE extends BaseState<STATE_
 
     @Nullable
     public abstract CONTAINER_TYPE getCreatedContainer();
+
+    /** Returns the depth controller associated with this container. */
+    @Nullable
+    public abstract DepthController<?, ?> getDepthController();
 
     @Nullable
     protected Runnable mOnInitBackgroundStateUICallback = null;
@@ -314,12 +320,26 @@ public abstract class BaseContainerInterface<STATE_TYPE extends BaseState<STATE_
             ScrimView scrimView = container.getScrimView();
             ObjectAnimator animScrim = ObjectAnimator.ofObject(scrimView, SCRIM_COLORS,
                     ScrimColorsEvaluator.INSTANCE, getOverviewScrimColorForState(container, state));
-            animScrim.setDuration(duration);
-            animScrim.setInterpolator(
-                    recentsView == null || !recentsView.isKeyboardTaskFocusPending()
-                            ? LINEAR : INSTANT);
+            if (recentsView != null && recentsView.isKeyboardTaskFocusPending()) {
+                animScrim.setDuration(duration);
+                animScrim.setInterpolator(INSTANT);
+                return new ImmediateAnimator(animScrim);
+            }
 
-            return new ImmediateAnimator(animScrim);
+            // Settle the scrim and the wallpaper blur/zoom on the same curve, so they finish
+            // together instead of the blur trailing the scrim.
+            AnimatorSet animatorSet = new AnimatorSet();
+            DepthController<?, ?> depthController = getDepthController();
+            if (depthController != null) {
+                animatorSet.playTogether(animScrim, ObjectAnimator.ofFloat(
+                        depthController.stateDepth, MULTI_PROPERTY_VALUE,
+                        state.getDepth(container)));
+            } else {
+                animatorSet.play(animScrim);
+            }
+            animatorSet.setDuration(duration);
+            animatorSet.setInterpolator(DECELERATE);
+            return new ImmediateAnimator(animatorSet);
         }
         return null;
     }
