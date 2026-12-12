@@ -17,4 +17,5 @@
 <resources>
     <!-- Home screen files -->
     <color name="home_screen_files_folder_icon_color">@color/system_primary_dark</color>
+    <color name="blur_shade_panel_fallback">@android:color/system_accent2_800</color>
 </resources>

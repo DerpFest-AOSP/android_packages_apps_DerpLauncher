@@ -160,6 +160,7 @@ import com.android.launcher3.model.WellbeingModel;
 import com.android.launcher3.model.data.ItemInfo;
 import com.android.launcher3.model.data.ItemInfoWithIcon;
 import com.android.launcher3.model.data.PredictedContainerInfo;
+import com.android.launcher3.popup.OptionsPopupDialog;
 import com.android.launcher3.popup.SystemShortcut;
 import com.android.launcher3.proxy.ProxyActivityStarter;
 import com.android.launcher3.statehandlers.DesktopVisibilityController;
@@ -827,6 +828,15 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
     @Override
     public AtomicAnimationFactory<LauncherState> createAtomicAnimationFactory() {
         return new QuickstepAtomicAnimationFactory(this);
+    }
+
+    @Override
+    public void showDefaultOptions(float x, float y) {
+        // Pixel-style menu in its own window: tapping a wallpaper reveals it in a soft
+        // circle from that thumbnail while the menu stays open.
+        if (!OptionsPopupDialog.show(this, x, y)) {
+            super.showDefaultOptions(x, y);
+        }
     }
 
     @Override

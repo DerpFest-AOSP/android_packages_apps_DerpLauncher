@@ -387,6 +387,10 @@
     <!-- Strings for the customization mode -->
     <!-- Text for wallpaper change button [CHAR LIMIT=30]-->
     <string name="styles_wallpaper_button_text">Wallpaper &amp; style</string>
+    <!-- Content description for a wallpaper in the long press menu carousel. [CHAR LIMIT=NONE] -->
+    <string name="recent_wallpaper_content_description">Recent wallpaper <xliff:g id="index" example="1">%1$d</xliff:g> of <xliff:g id="count" example="4">%2$d</xliff:g></string>
+    <!-- Message shown when a wallpaper picked in the long press menu could not be set. [CHAR LIMIT=60] -->
+    <string name="set_wallpaper_error_message">Unable to set wallpaper.</string>
     <!-- Text for edit home screen button [CHAR LIMIT=30]-->
     <string name="edit_home_screen">Edit Home Screen</string>
     <!-- Text for settings button [CHAR LIMIT=20]-->
