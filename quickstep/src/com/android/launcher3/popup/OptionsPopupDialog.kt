@@ -19,8 +19,10 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ComposeShader
 import android.graphics.Insets
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -29,6 +31,7 @@ import android.graphics.Point
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Bundle
@@ -79,14 +82,18 @@ import com.android.app.animation.Interpolators.EMPHASIZED_DECELERATE
 import com.android.app.animation.Interpolators.LINEAR
 import com.android.internal.R as InternalR
 import com.android.launcher3.AbstractFloatingView
-import com.android.launcher3.AbstractFloatingView.TYPE_OPTIONS_POPUP
+import com.android.launcher3.AbstractFloatingView.TYPE_OPTIONS_POPUP_DIALOG
 import com.android.launcher3.Launcher
+import com.android.launcher3.LauncherAppState
 import com.android.launcher3.R
 import com.android.launcher3.data.wallpaper.service.WallpaperService
+import com.android.launcher3.display.DisplayController
+import com.android.launcher3.display.LauncherDisplayInfo
 import com.android.launcher3.logging.StatsLogManager.LauncherEvent.IGNORE
 import com.android.launcher3.model.data.ItemInfo
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
 import com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR
+import com.android.launcher3.util.SafeCloseable
 import com.android.launcher3.util.Themes
 import kotlin.math.hypot
 import kotlin.math.max
@@ -133,10 +140,12 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
     private val isBlurEnabled = mutableStateOf(false)
     /** Changes when the menu must be composed again, to pick up new wallpaper colors. */
     private val colorsGeneration = mutableIntStateOf(0)
-    /** Whether the reveal waits for the launcher, recreated for the new wallpaper's colors. */
-    private var revealAfterRecreate = false
     /** The earliest time to reveal the wallpaper being set. */
     private var revealNotBefore = 0L
+    /** Watches for the theme overlays that come with the new wallpaper's colors. */
+    private var colorChangeWatcher: SafeCloseable? = null
+    /** The model reload for the new wallpaper's colors, which the reveal waits for. */
+    private var colorReload: ColorReload? = null
     /** Whether new colors wait for the new wallpaper to be revealed. */
     private var hasPendingColors = false
     private var revealAnimator: Animator? = null
@@ -348,6 +357,7 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
             it.dismissSilently()
         }
         pendingReveal?.let { handler.removeCallbacks(it) }
+        stopWatchingColorChange()
         revealAnimator?.cancel()
         openCloseAnimator?.cancel()
         lifecycleOwner.destroy()
@@ -371,6 +381,7 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
         isApplying.value = true
         pendingReveal?.let { handler.removeCallbacks(it) }
         revealAnimator?.cancel()
+        watchColorChange()
 
         val launcherSurface = launcher?.dragLayer?.viewRootImpl?.surfaceControl
         val displayId = root.display?.displayId
@@ -518,6 +529,8 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
                 coversScreen(mirrored)
         ) {
             icons?.recycle()
+            // Uncovered pixels show as black, not as the new wallpaper behind the cover.
+            if (mirrored.isMutable) mirrored.setHasAlpha(false)
             return mirrored
         }
         if (mirrored != null) {
@@ -587,10 +600,11 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
                 if (applied) {
                     // Leaves the system time to show the new wallpaper, and the launcher to update.
                     revealNotBefore = SystemClock.uptimeMillis() + STATIC_WALLPAPER_REVEAL_DELAY_MS
-                    scheduleReveal(STATIC_WALLPAPER_REVEAL_DELAY_MS)
+                    revealWhenHomeScreenReady()
                 } else {
                     isApplying.value = false
                     selectedWallpaperId.value = previousId
+                    stopWatchingColorChange()
                     removeRevealView()
                     close(animate = true)
                     Toast.makeText(
@@ -612,19 +626,53 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
     }
 
     /**
-     * Reveals the new wallpaper once [launcher], recreated for its colors, has loaded and drawn
+     * Theme overlays change with the new wallpaper's colors. The launcher is then recreated, and
+     * its model reloads and rebinds the home screen with recolored icons; the screenshot stays
+     * until that is done, or the icons change color in front of the new wallpaper.
+     */
+    private fun watchColorChange() {
+        stopWatchingColorChange()
+        val listenable = DisplayController.INSTANCE.get(context).listenable ?: return
+        colorChangeWatcher =
+            listenable.forEachChange(MAIN_EXECUTOR) { _, flags ->
+                val isColorChange =
+                    (flags and (LauncherDisplayInfo.CHANGE_OVERLAYS or
+                        LauncherDisplayInfo.CHANGE_UI_MODE)) != 0
+                if (isColorChange && isApplying.value && colorReload == null) {
+                    colorReload =
+                        ColorReload(
+                            SystemClock.uptimeMillis(),
+                            LauncherAppState.getInstance(context).model.lastLoadId,
+                        )
+                }
+            }
+    }
+
+    private fun stopWatchingColorChange() {
+        colorChangeWatcher?.close()
+        colorChangeWatcher = null
+        colorReload = null
+    }
+
+    /**
+     * Reveals the new wallpaper once the launcher, recreated for its colors, has rebound and drawn
      * its home screen; but no sooner than the wallpaper was to be revealed anyway.
      */
-    private fun revealWhenDrawn(launcher: Launcher) {
-        val giveUpAt = SystemClock.uptimeMillis() + MAX_LAUNCHER_WAIT_MS
-        val waitForLoad =
+    private fun revealWhenHomeScreenReady() {
+        val giveUpAt = SystemClock.uptimeMillis() + MAX_HOME_SCREEN_WAIT_MS
+        val waitForHomeScreen =
             object : Runnable {
                 override fun run() {
                     if (pendingReveal !== this) return
-                    val isLoading =
-                        launcher.isWorkspaceLoading || !launcher.dragLayer.isAttachedToWindow
-                    if (isLoading && SystemClock.uptimeMillis() < giveUpAt) {
+                    val launcher = launcher
+                    val now = SystemClock.uptimeMillis()
+                    val isReady = isHomeScreenReady(launcher, now)
+                    if (!isReady && now < giveUpAt) {
                         handler.postDelayed(this, FRAME_POLL_MS)
+                        return
+                    }
+                    if (launcher == null || launcher.isDestroyed) {
+                        reveal()
                         return
                     }
                     // Revealed anyway if the launcher doesn't draw.
@@ -635,26 +683,67 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
                     if (observer.isAlive) {
                         observer.registerFrameCommitCallback {
                             if (pendingReveal !== waitForDraw) return@registerFrameCommitCallback
-                            val untilDue = revealNotBefore - SystemClock.uptimeMillis()
-                            scheduleReveal(maxOf(untilDue, LAUNCHER_SETTLE_DELAY_MS))
+                            scheduleReveal(LAUNCHER_SETTLE_DELAY_MS)
                         }
                     }
                     launcher.dragLayer.invalidate()
                 }
             }
-        pendingReveal = waitForLoad
-        handler.post(waitForLoad)
+        pendingReveal?.let { handler.removeCallbacks(it) }
+        pendingReveal = waitForHomeScreen
+        handler.post(waitForHomeScreen)
+    }
+
+    private fun isHomeScreenReady(launcher: Launcher?, now: Long): Boolean {
+        // Followed on every poll, so a reload bound before the wallpaper is due isn't missed.
+        val isRecolored = colorReload?.let { isColorReloadBound(it, launcher, now) } ?: true
+        if (now < revealNotBefore || launcher == null) return false
+        if (launcher.isDestroyed || launcher.isChangingConfigurations) return false
+        if (!launcher.dragLayer.isAttachedToWindow || launcher.isWorkspaceLoading) return false
+        return isRecolored
+    }
+
+    private fun isColorReloadBound(reload: ColorReload, launcher: Launcher?, now: Long): Boolean {
+        if (now - reload.since > MAX_COLOR_RELOAD_WAIT_MS) return true
+        val firstPage = launcher?.workspace?.getChildAt(0)
+        if (reload.boundPage == null) {
+            // The reload has started; the home screen is rebound with new pages once it loads.
+            if (LauncherAppState.getInstance(context).model.lastLoadId != reload.loadId) {
+                reload.boundPage = firstPage
+            }
+            return false
+        }
+        return firstPage != null && firstPage !== reload.boundPage
     }
 
     private fun reveal() {
         pendingReveal = null
-        isApplying.value = false
-        // The new colors come in with the new wallpaper.
+        stopWatchingColorChange()
+        // The new colors come in with the new wallpaper. The menu is composed again with them
+        // before the circle starts growing, so the reveal doesn't start on a long frame.
         if (hasPendingColors) {
             hasPendingColors = false
             colorsGeneration.intValue++
         }
+        isApplying.value = false
         val view = revealView ?: return
+        val start = Runnable { startReveal(view) }
+        pendingReveal = start
+        handler.postDelayed(start, MAX_POPUP_FRAME_WAIT_MS)
+        val observer = popup.viewTreeObserver
+        if (observer.isAlive) {
+            observer.registerFrameCommitCallback {
+                if (pendingReveal !== start) return@registerFrameCommitCallback
+                handler.removeCallbacks(start)
+                handler.post(start)
+            }
+        }
+        popup.invalidate()
+    }
+
+    private fun startReveal(view: RevealView) {
+        pendingReveal = null
+        if (revealView !== view) return
         val center = view.state.center
         val corner =
             maxOf(
@@ -717,10 +806,6 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
         } else {
             colorsGeneration.intValue++
         }
-        if (revealAfterRecreate) {
-            revealAfterRecreate = false
-            revealWhenDrawn(activity)
-        }
     }
 
     override fun onActivityStopped(activity: Activity) {
@@ -739,14 +824,7 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
 
     override fun onActivityPaused(activity: Activity) {}
 
-    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {
-        val reveal = pendingReveal
-        if (activity === launcher && isLauncherRecreating() && reveal != null) {
-            handler.removeCallbacks(reveal)
-            pendingReveal = null
-            revealAfterRecreate = true
-        }
-    }
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
 
     /** The window content: places the menu next to [anchor], and closes it on outside taps. */
     private inner class RootView(context: Context) : FrameLayout(context) {
@@ -883,7 +961,8 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
             this@OptionsPopupDialog.close(animate)
         }
 
-        override fun isOfType(type: Int) = (type and TYPE_OPTIONS_POPUP) != 0
+        // Rebind safe, so that the home screen rebinding for new wallpaper colors keeps the menu.
+        override fun isOfType(type: Int) = (type and TYPE_OPTIONS_POPUP_DIALOG) != 0
 
         override fun onControllerInterceptTouchEvent(ev: MotionEvent) = false
     }
@@ -910,6 +989,15 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
         }
     }
 
+    /**
+     * A model reload for new theme colors, seen [since] while the model's last load was [loadId].
+     * [boundPage] is the home screen's first page when the reload started; it is replaced once the
+     * reload is bound.
+     */
+    private class ColorReload(val since: Long, val loadId: Int) {
+        var boundPage: View? = null
+    }
+
     /** Erases a soft circle, as the reveal erases the screenshot. */
     private fun revealMaskPaint() =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -924,25 +1012,31 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
     ) : View(context) {
 
         private var isShown = false
-        private val dest = Rect()
-
-        init {
-            // Keeps the erased circle's transparency when this view is composited over the
-            // wallpaper. Without it the cover never hides the new wallpaper, so the change cuts.
-            setLayerType(LAYER_TYPE_HARDWARE, null)
-        }
+        private val screenshotShader =
+            BitmapShader(state.screenshot, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        private val shaderMatrix = Matrix()
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private var eraseShader: Shader? = null
 
         override fun onDraw(canvas: Canvas) {
             if (width <= 0 || height <= 0) return
             val screenshot = state.screenshot
             if (screenshot.isRecycled) return
-            // Offscreen layer so DST_OUT punches a hole through to the new wallpaper.
-            val count = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-            canvas.drawColor(Color.BLACK)
-            dest.set(0, 0, width, height)
-            canvas.drawBitmap(screenshot, null, dest, null)
-            state.drawErase(canvas)
-            canvas.restoreToCount(count)
+            shaderMatrix.setScale(
+                width.toFloat() / screenshot.width,
+                height.toFloat() / screenshot.height,
+            )
+            screenshotShader.setLocalMatrix(shaderMatrix)
+            // The soft circle is erased in the same pass the screenshot is drawn in. An offscreen
+            // layer for a DST_OUT erase costs full screen buffers on every frame of the wipe.
+            val erase = if (state.radius > 0f) state.maskPaint.shader else null
+            if (erase !== eraseShader || paint.shader == null) {
+                eraseShader = erase
+                paint.shader =
+                    if (erase == null) screenshotShader
+                    else ComposeShader(screenshotShader, erase, PorterDuff.Mode.DST_OUT)
+            }
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
             if (!isShown) {
                 isShown = true
                 post { onShown() }
@@ -972,6 +1066,12 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
         private const val LAUNCHER_SETTLE_DELAY_MS = 100L
         private const val FRAME_POLL_MS = 16L
         private const val MAX_LAUNCHER_WAIT_MS = 1000L
+        /** Longest the screenshot waits for the home screen, once the wallpaper is set. */
+        private const val MAX_HOME_SCREEN_WAIT_MS = 5000L
+        /** Longest the screenshot waits for the home screen to rebind with new colors. */
+        private const val MAX_COLOR_RELOAD_WAIT_MS = 2500L
+        /** Longest the wipe waits for the menu to draw with the new colors. */
+        private const val MAX_POPUP_FRAME_WAIT_MS = 100L
         /** Feather of the reveal, the same width as Pixel's blurred erase. */
         private const val REVEAL_BLUR_RADIUS_DP = 75f
         private val REVEAL_INTERPOLATOR = PathInterpolator(0f, 0f, 0.7f, 1f)
@@ -1165,7 +1265,7 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
                     ScreenCaptureInternal.captureLayers(container, bounds, /* frameScale= */ 1f)
                         ?.asBitmap() ?: return null
                 // Drop the hardware buffer. The reveal keeps this bitmap for the whole wipe.
-                val software = captured.copy(Bitmap.Config.ARGB_8888, /* isMutable= */ false)
+                val software = captured.copy(Bitmap.Config.ARGB_8888, /* isMutable= */ true)
                 if (software != null && software !== captured) {
                     captured.recycle()
                     software
