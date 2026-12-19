@@ -24,6 +24,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ComposeShader
 import android.graphics.Insets
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -390,41 +391,62 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
             Rect(location[0], location[1], location[0] + root.width, location[1] + root.height)
         val coverWidth = root.width
         val coverHeight = root.height
-        captureCover(launcherSurface, displayId, bounds, coverWidth, coverHeight) { screenshot ->
+        val thumbnailSettledAt = SystemClock.uptimeMillis() + THUMBNAIL_SETTLE_MS
+        captureCover(launcherSurface, displayId, bounds, coverWidth, coverHeight) { cover ->
             if (isClosing) {
-                screenshot?.recycle()
+                cover?.recycle()
                 return@captureCover
             }
-            if (screenshot == null) {
+            if (cover == null) {
                 applyWallpaper(wallpaper, previousId)
                 return@captureCover
             }
-            // Sets the wallpaper once the screenshot covers the screen.
-            val state =
-                WallpaperReveal(
-                    screenshot,
-                    center,
-                    revealMaskPaint(),
-                    REVEAL_BLUR_RADIUS_DP * context.resources.displayMetrics.density,
-                )
-            val view = RevealView(context, state) { applyWallpaper(wallpaper, previousId) }
-            revealView = view
-            revealState.value = state
-            root.addView(
-                view,
-                0,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                ),
+            // The cover's first frame waits for the tapped thumbnail to finish growing, so that
+            // it doesn't take a frame from it; and so does the wallpaper change, set once covered.
+            handler.postDelayed(
+                { showCover(cover, wallpaper, center, previousId) },
+                (thumbnailSettledAt - SystemClock.uptimeMillis()).coerceAtLeast(0L),
             )
         }
     }
 
+    /** Covers the screen with [cover], and sets [wallpaper] once it is drawn. */
+    private fun showCover(
+        cover: Cover,
+        wallpaper: CarouselWallpaper,
+        center: Point,
+        previousId: Long?,
+    ) {
+        if (isClosing) {
+            cover.recycle()
+            return
+        }
+        val state =
+            WallpaperReveal(
+                cover.screenshot,
+                cover.blurSource,
+                center,
+                revealMaskPaint(),
+                REVEAL_BLUR_RADIUS_DP * context.resources.displayMetrics.density,
+            )
+        val view = RevealView(context, state) { applyWallpaper(wallpaper, previousId) }
+        revealView = view
+        revealState.value = state
+        root.addView(
+            view,
+            0,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+    }
+
     /**
      * Screenshot of the home screen without this menu. The surface mirror is exact when it comes
-     * back opaque. Otherwise the current wallpaper is drawn under a copy of the launcher window,
-     * which is transparent where the wallpaper shows through.
+     * back opaque, and is taken off the main and render threads. Otherwise the current wallpaper
+     * is drawn under a copy of the launcher window, which is transparent where the wallpaper shows
+     * through.
      */
     private fun captureCover(
         launcherSurface: SurfaceControl?,
@@ -432,30 +454,63 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
         bounds: Rect,
         coverWidth: Int,
         coverHeight: Int,
-        onReady: (Bitmap?) -> Unit,
+        onReady: (Cover?) -> Unit,
     ) {
+        UI_HELPER_EXECUTOR.execute {
+            val mirrored =
+                mirroredCover(launcherSurface, displayId, bounds, coverWidth, coverHeight)
+            MAIN_EXECUTOR.execute {
+                when {
+                    mirrored != null -> onReady(mirrored)
+                    isClosing -> onReady(null)
+                    else -> copyLauncherWindow(coverWidth, coverHeight, onReady)
+                }
+            }
+        }
+    }
+
+    private fun mirroredCover(
+        launcherSurface: SurfaceControl?,
+        displayId: Int?,
+        bounds: Rect,
+        coverWidth: Int,
+        coverHeight: Int,
+    ): Cover? {
+        val mirrored =
+            if (launcherSurface != null && launcherSurface.isValid && displayId != null) {
+                captureHomeScreen(displayId, launcherSurface, bounds)
+            } else {
+                null
+            }
+        if (mirrored == null) {
+            Log.w(TAG, "Home screen capture failed; drawing the current wallpaper instead")
+            return null
+        }
+        val blurSource =
+            if (mirrored.width == coverWidth && mirrored.height == coverHeight) {
+                scaledDown(mirrored)
+            } else {
+                null
+            }
+        if (blurSource == null || !coversScreen(blurSource)) {
+            Log.w(TAG, "Home screen capture was empty; drawing the current wallpaper instead")
+            blurSource?.recycle()
+            mirrored.recycle()
+            return null
+        }
+        return Cover(onGpu(mirrored), onGpu(blurSource))
+    }
+
+    private fun copyLauncherWindow(coverWidth: Int, coverHeight: Int, onReady: (Cover?) -> Unit) {
+        val rootOnScreen = IntArray(2).also { root.getLocationOnScreen(it) }
         val window = launcher?.window
         val decor = window?.peekDecorView()
         if (window == null || decor == null || decor.width <= 0 || decor.height <= 0) {
-            UI_HELPER_EXECUTOR.execute {
-                val screenshot =
-                    coverFrom(
-                        icons = null,
-                        decorOnScreen = null,
-                        rootOnScreen = null,
-                        launcherSurface = launcherSurface,
-                        displayId = displayId,
-                        bounds = bounds,
-                        coverWidth = coverWidth,
-                        coverHeight = coverHeight,
-                    )
-                MAIN_EXECUTOR.execute { onReady(screenshot) }
-            }
+            compositeCover(null, null, rootOnScreen, coverWidth, coverHeight, onReady)
             return
         }
         val windowCopy = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         val decorOnScreen = IntArray(2).also { decor.getLocationOnScreen(it) }
-        val rootOnScreen = IntArray(2).also { root.getLocationOnScreen(it) }
         try {
             PixelCopy.request(
                 window,
@@ -469,77 +524,45 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
                             windowCopy.recycle()
                             null
                         }
-                    UI_HELPER_EXECUTOR.execute {
-                        val screenshot =
-                            coverFrom(
-                                icons,
-                                decorOnScreen,
-                                rootOnScreen,
-                                launcherSurface,
-                                displayId,
-                                bounds,
-                                coverWidth,
-                                coverHeight,
-                            )
-                        MAIN_EXECUTOR.execute { onReady(screenshot) }
-                    }
+                    compositeCover(
+                        icons,
+                        decorOnScreen,
+                        rootOnScreen,
+                        coverWidth,
+                        coverHeight,
+                        onReady,
+                    )
                 },
                 handler,
             )
         } catch (e: RuntimeException) {
             Log.w(TAG, "Unable to copy the launcher window", e)
             windowCopy.recycle()
-            UI_HELPER_EXECUTOR.execute {
-                val screenshot =
-                    coverFrom(
-                        icons = null,
-                        decorOnScreen = decorOnScreen,
-                        rootOnScreen = rootOnScreen,
-                        launcherSurface = launcherSurface,
-                        displayId = displayId,
-                        bounds = bounds,
-                        coverWidth = coverWidth,
-                        coverHeight = coverHeight,
-                    )
-                MAIN_EXECUTOR.execute { onReady(screenshot) }
-            }
+            compositeCover(null, decorOnScreen, rootOnScreen, coverWidth, coverHeight, onReady)
         }
     }
 
-    private fun coverFrom(
+    private fun compositeCover(
         icons: Bitmap?,
         decorOnScreen: IntArray?,
         rootOnScreen: IntArray?,
-        launcherSurface: SurfaceControl?,
-        displayId: Int?,
-        bounds: Rect,
         coverWidth: Int,
         coverHeight: Int,
-    ): Bitmap? {
-        val mirrored =
-            if (launcherSurface != null && launcherSurface.isValid && displayId != null) {
-                captureHomeScreen(displayId, launcherSurface, bounds)
-            } else {
-                null
-            }
-        if (
-            mirrored != null &&
-                mirrored.width == coverWidth &&
-                mirrored.height == coverHeight &&
-                coversScreen(mirrored)
-        ) {
-            icons?.recycle()
-            // Uncovered pixels show as black, not as the new wallpaper behind the cover.
-            if (mirrored.isMutable) mirrored.setHasAlpha(false)
-            return mirrored
+        onReady: (Cover?) -> Unit,
+    ) {
+        UI_HELPER_EXECUTOR.execute {
+            val screenshot =
+                compositeHome(icons, decorOnScreen, rootOnScreen, coverWidth, coverHeight)
+            val blurSource = screenshot?.let { scaledDown(it) }
+            val cover =
+                if (screenshot != null && blurSource != null) {
+                    Cover(onGpu(screenshot), onGpu(blurSource))
+                } else {
+                    screenshot?.recycle()
+                    null
+                }
+            MAIN_EXECUTOR.execute { onReady(cover) }
         }
-        if (mirrored != null) {
-            Log.w(TAG, "Home screen capture was empty; drawing the current wallpaper instead")
-            mirrored.recycle()
-        } else {
-            Log.w(TAG, "Home screen capture failed; drawing the current wallpaper instead")
-        }
-        return compositeHome(icons, decorOnScreen, rootOnScreen, coverWidth, coverHeight)
     }
 
     /** Current wallpaper, with [icons] (the launcher window) drawn on top of its transparent pixels. */
@@ -998,6 +1021,14 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
         var boundPage: View? = null
     }
 
+    /** A [screenshot] to cover the screen with, and the smaller copy the cards blur. */
+    private class Cover(val screenshot: Bitmap, val blurSource: Bitmap) {
+        fun recycle() {
+            screenshot.recycle()
+            blurSource.recycle()
+        }
+    }
+
     /** Erases a soft circle, as the reveal erases the screenshot. */
     private fun revealMaskPaint() =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1014,6 +1045,13 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
         private var isShown = false
         private val screenshotShader =
             BitmapShader(state.screenshot, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        /** The screenshot over black, so its transparent pixels don't show the new wallpaper. */
+        private val coverShader =
+            ComposeShader(
+                LinearGradient(0f, 0f, 0f, 1f, Color.BLACK, Color.BLACK, Shader.TileMode.CLAMP),
+                screenshotShader,
+                PorterDuff.Mode.SRC_OVER,
+            )
         private val shaderMatrix = Matrix()
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private var eraseShader: Shader? = null
@@ -1033,8 +1071,8 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
             if (erase !== eraseShader || paint.shader == null) {
                 eraseShader = erase
                 paint.shader =
-                    if (erase == null) screenshotShader
-                    else ComposeShader(screenshotShader, erase, PorterDuff.Mode.DST_OUT)
+                    if (erase == null) coverShader
+                    else ComposeShader(coverShader, erase, PorterDuff.Mode.DST_OUT)
             }
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
             if (!isShown) {
@@ -1061,6 +1099,10 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
         private const val ARROW_CENTER_OFFSET_DP = 26
         private const val EXTRA_VERTICAL_SPACE_DP = 13
 
+        /** How long a tapped thumbnail takes to grow, with the carousel's default spring. */
+        private const val THUMBNAIL_SETTLE_MS = 200L
+        /** Size of the screenshot the cards blur, relative to the screen. */
+        private const val BLUR_SOURCE_SCALE = 4
         private const val STATIC_WALLPAPER_REVEAL_DELAY_MS = 750L
         /** How long a recreated launcher is left to settle after drawing, before it's revealed. */
         private const val LAUNCHER_SETTLE_DELAY_MS = 100L
@@ -1206,6 +1248,37 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
             }
         }
 
+        /** A copy of [bitmap] at a [BLUR_SOURCE_SCALE] of its size, with pixels the CPU can read. */
+        private fun scaledDown(bitmap: Bitmap): Bitmap? {
+            val readable =
+                if (bitmap.config == Bitmap.Config.HARDWARE) {
+                    bitmap.copy(Bitmap.Config.ARGB_8888, /* isMutable= */ false) ?: return null
+                } else {
+                    bitmap
+                }
+            val scaled =
+                Bitmap.createScaledBitmap(
+                    readable,
+                    (readable.width / BLUR_SOURCE_SCALE).coerceAtLeast(1),
+                    (readable.height / BLUR_SOURCE_SCALE).coerceAtLeast(1),
+                    /* filter= */ true,
+                )
+            if (readable !== bitmap && readable !== scaled) readable.recycle()
+            return scaled
+        }
+
+        /**
+         * [bitmap] as a hardware bitmap, uploaded on this thread rather than on the render thread
+         * the first time it's drawn.
+         */
+        private fun onGpu(bitmap: Bitmap): Bitmap {
+            if (bitmap.config == Bitmap.Config.HARDWARE) return bitmap
+            val hardware = bitmap.copy(Bitmap.Config.HARDWARE, /* isMutable= */ false)
+            if (hardware == null) return bitmap
+            bitmap.recycle()
+            return hardware
+        }
+
         /** Draws [drawable] center-cropped to [width] by [height], as the wallpaper is shown. */
         private fun drawCenterCrop(canvas: Canvas, drawable: Drawable, width: Int, height: Int) {
             val bitmap = (drawable as? BitmapDrawable)?.bitmap
@@ -1261,17 +1334,8 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
                     .reparent(launcherMirror, container)
                     .setLayer(launcherMirror, 0)
                     .apply(/* sync= */ true)
-                val captured =
-                    ScreenCaptureInternal.captureLayers(container, bounds, /* frameScale= */ 1f)
-                        ?.asBitmap() ?: return null
-                // Drop the hardware buffer. The reveal keeps this bitmap for the whole wipe.
-                val software = captured.copy(Bitmap.Config.ARGB_8888, /* isMutable= */ true)
-                if (software != null && software !== captured) {
-                    captured.recycle()
-                    software
-                } else {
-                    captured
-                }
+                ScreenCaptureInternal.captureLayers(container, bounds, /* frameScale= */ 1f)
+                    ?.asBitmap()
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Unable to capture the home screen", e)
                 null

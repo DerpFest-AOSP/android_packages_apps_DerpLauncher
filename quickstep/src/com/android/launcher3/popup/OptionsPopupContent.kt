@@ -191,12 +191,14 @@ enum class ItemPosition {
  *
  * The cards blur what is behind the menu's window, which shows the new wallpaper before the
  * screenshot is erased; so they draw a blurred copy of the screenshot too, erased in the same way.
+ * They blur [blurSource], a smaller copy of the screenshot, which looks the same once blurred.
  *
  * The erase is a radial falloff of [blurPx] rather than a [android.graphics.BlurMaskFilter]: a
  * hardware canvas drops mask filters, which turns the wipe into a hard circle.
  */
 class WallpaperReveal(
     val screenshot: Bitmap,
+    val blurSource: Bitmap,
     val center: Point,
     val maskPaint: Paint,
     val blurPx: Float,
@@ -244,21 +246,33 @@ class WallpaperReveal(
         canvas.drawCircle(center.x.toFloat(), center.y.toFloat(), radius + blurPx, maskPaint)
     }
 
-    /** The screenshot blurred by [blurRadius], as the cards blur what is behind them. */
-    fun blurredScreenshot(blurRadius: Float): RenderNode =
-        blurredScreenshot
-            ?: RenderNode("WallpaperRevealBlur")
-                .apply {
-                    setPosition(0, 0, screenshot.width, screenshot.height)
-                    setRenderEffect(
-                        RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
-                    )
-                    val canvas = beginRecording()
-                    canvas.drawColor(android.graphics.Color.BLACK)
-                    canvas.drawBitmap(screenshot, 0f, 0f, null)
-                    endRecording()
-                }
-                .also { blurredScreenshot = it }
+    /** Draws the screenshot blurred by [blurRadius], as the cards blur what is behind them. */
+    fun drawBlurredScreenshot(canvas: Canvas, blurRadius: Float) {
+        val scaleX = screenshot.width.toFloat() / blurSource.width
+        val scaleY = screenshot.height.toFloat() / blurSource.height
+        val node =
+            blurredScreenshot
+                ?: RenderNode("WallpaperRevealBlur")
+                    .apply {
+                        setPosition(0, 0, blurSource.width, blurSource.height)
+                        setRenderEffect(
+                            RenderEffect.createBlurEffect(
+                                blurRadius / scaleX,
+                                blurRadius / scaleY,
+                                Shader.TileMode.CLAMP,
+                            )
+                        )
+                        val recording = beginRecording()
+                        recording.drawColor(android.graphics.Color.BLACK)
+                        recording.drawBitmap(blurSource, 0f, 0f, null)
+                        endRecording()
+                    }
+                    .also { blurredScreenshot = it }
+        val count = canvas.save()
+        canvas.scale(scaleX, scaleY)
+        canvas.drawRenderNode(node)
+        canvas.restoreToCount(count)
+    }
 
     private companion object {
         val ERASE_COLORS =
@@ -367,7 +381,7 @@ private fun DrawScope.drawReveal(
     if (reveal.radius < 0f) return
     val count = canvas.saveLayer(0f, 0f, size.width, size.height, null)
     canvas.translate(-cardPosition.x, -cardPosition.y)
-    canvas.drawRenderNode(reveal.blurredScreenshot(blurRadius))
+    reveal.drawBlurredScreenshot(canvas, blurRadius)
     reveal.drawErase(canvas)
     canvas.restoreToCount(count)
 }
