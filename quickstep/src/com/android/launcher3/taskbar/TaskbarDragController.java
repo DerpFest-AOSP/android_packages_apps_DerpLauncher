@@ -930,14 +930,14 @@ public class TaskbarDragController extends DragController implements
     protected float getX(MotionEvent ev) {
         // We will resize to fill the screen while dragging, so use screen coordinates. This ensures
         // we start at the correct position even though touch down is on the smaller DragLayer size.
-        return ev.getRawX();
+        return ev.getRawX(getActivePointerIndex(ev));
     }
 
     @Override
     protected float getY(MotionEvent ev) {
         // We will resize to fill the screen while dragging, so use screen coordinates. This ensures
         // we start at the correct position even though touch down is on the smaller DragLayer size.
-        return ev.getRawY();
+        return ev.getRawY(getActivePointerIndex(ev));
     }
 
     @Override

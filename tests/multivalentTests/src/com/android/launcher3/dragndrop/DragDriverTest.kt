@@ -17,12 +17,15 @@
 package com.android.launcher3.dragndrop
 
 import android.view.DragEvent
+import android.view.MotionEvent
 import androidx.test.filters.SmallTest
 import com.android.launcher3.util.LauncherMultivalentJUnit
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.kotlin.any
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoMoreInteractions
@@ -126,5 +129,45 @@ class DragDriverTest {
         }
         verifyNoMoreInteractions(controller)
         clearInvocations(controller)
+    }
+
+    @Test
+    fun internalDriverEndsDragWhenTheDragPointerLiftsBesideAnotherFinger() {
+        val controller = mock<DragController>()
+        whenever(controller.activePointerId).thenReturn(0)
+        whenever(controller.isDragPointerPresent(any())).thenReturn(true)
+        val driver = DragDriver.create(controller, DragOptions(), mock())
+
+        val otherFingerUp = pointerUp(liftedIndex = 1, ids = intArrayOf(0, 1))
+        driver.onTouchEvent(otherFingerUp)
+        verify(controller, never()).onDriverDragEnd(any(), any())
+        otherFingerUp.recycle()
+
+        val dragFingerUp = pointerUp(liftedIndex = 0, ids = intArrayOf(0, 1))
+        driver.onTouchEvent(dragFingerUp)
+        verify(controller).onDriverDragEnd(any(), any())
+        dragFingerUp.recycle()
+    }
+
+    private fun pointerUp(liftedIndex: Int, ids: IntArray): MotionEvent {
+        val properties = Array(ids.size) { index ->
+            MotionEvent.PointerProperties().apply {
+                id = ids[index]
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }
+        val coords = Array(ids.size) { index ->
+            MotionEvent.PointerCoords().apply {
+                x = 40f + index
+                y = 80f + index
+                pressure = 1f
+                size = 1f
+            }
+        }
+        val action = MotionEvent.ACTION_POINTER_UP or
+            (liftedIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        return MotionEvent.obtain(
+            0L, 0L, action, ids.size, properties, coords, 0, 0, 1f, 1f, 0, 0, 0, 0
+        )
     }
 }

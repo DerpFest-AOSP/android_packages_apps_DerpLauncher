@@ -191,45 +191,108 @@ public abstract class DragDriver {
             return true;
         }
 
+        private float mLastX;
+        private float mLastY;
+        private boolean mHasLastPosition;
+        private boolean mDragEnded;
+
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
             mSecondaryEventConsumer.accept(ev);
-            final int action = ev.getAction();
+            if (mDragEnded) {
+                return true;
+            }
+            return handleTouchEvent(ev, true /* dispatchMove */);
+        }
 
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            mSecondaryEventConsumer.accept(ev);
+            if (mDragEnded) {
+                return true;
+            }
+            // MOVE is delivered again to onTouchEvent after interception starts. Ending the drag
+            // here is still required for UP, POINTER_UP, and CANCEL, which may arrive on either
+            // path.
+            return handleTouchEvent(ev, false /* dispatchMove */);
+        }
+
+        /**
+         * Ends the drag when the finger that picked the item lifts. A second finger can stay
+         * down; that used to swallow the release as {@link MotionEvent#ACTION_POINTER_UP} and
+         * leave the move screen stuck on Remove and Uninstall.
+         */
+        private boolean handleTouchEvent(MotionEvent ev, boolean dispatchMove) {
+            final int action = ev.getActionMasked();
             switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                    // A fresh down while a drag is active means the previous release was lost.
+                    finishDrag(lastX(), lastY(), dispatchMove);
+                    return false;
                 case MotionEvent.ACTION_MOVE:
-                    mEventListener.onDriverDragMove(mDragController.getX(ev),
-                            mDragController.getY(ev));
+                    if (!mDragController.isDragPointerPresent(ev)) {
+                        finishDrag(lastX(), lastY(), dispatchMove);
+                        break;
+                    }
+                    if (dispatchMove) {
+                        dispatchMove(ev);
+                    } else {
+                        rememberPosition(ev);
+                    }
+                    break;
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (isActivePointer(ev)) {
+                        rememberPosition(ev);
+                        finishDrag(mLastX, mLastY, dispatchMove);
+                    }
                     break;
                 case MotionEvent.ACTION_UP:
-                    mEventListener.onDriverDragMove(mDragController.getX(ev),
-                            mDragController.getY(ev));
-                    mEventListener.onDriverDragEnd(mDragController.getX(ev),
-                            mDragController.getY(ev));
+                    rememberPosition(ev);
+                    finishDrag(mLastX, mLastY, dispatchMove);
                     break;
                 case MotionEvent.ACTION_CANCEL:
+                    mDragEnded = true;
                     mEventListener.onDriverDragCancel();
                     break;
+                default:
+                    break;
             }
-
             return true;
         }
 
-
-        public boolean onInterceptTouchEvent(MotionEvent ev) {
-            mSecondaryEventConsumer.accept(ev);
-            final int action = ev.getAction();
-
-            switch (action) {
-                case MotionEvent.ACTION_UP:
-                    mEventListener.onDriverDragEnd(mDragController.getX(ev),
-                            mDragController.getY(ev));
-                    break;
-                case MotionEvent.ACTION_CANCEL:
-                    mEventListener.onDriverDragCancel();
-                    break;
+        private boolean isActivePointer(MotionEvent ev) {
+            int activeId = mDragController.getActivePointerId();
+            if (activeId == MotionEvent.INVALID_POINTER_ID) {
+                return ev.getActionIndex() == 0;
             }
-            return true;
+            return ev.getPointerId(ev.getActionIndex()) == activeId;
+        }
+
+        private void rememberPosition(MotionEvent ev) {
+            mLastX = mDragController.getX(ev);
+            mLastY = mDragController.getY(ev);
+            mHasLastPosition = true;
+        }
+
+        private void dispatchMove(MotionEvent ev) {
+            rememberPosition(ev);
+            mEventListener.onDriverDragMove(mLastX, mLastY);
+        }
+
+        private float lastX() {
+            return mHasLastPosition ? mLastX : mDragController.getLastTouchX();
+        }
+
+        private float lastY() {
+            return mHasLastPosition ? mLastY : mDragController.getLastTouchY();
+        }
+
+        private void finishDrag(float x, float y, boolean dispatchMove) {
+            mDragEnded = true;
+            if (dispatchMove) {
+                mEventListener.onDriverDragMove(x, y);
+            }
+            mEventListener.onDriverDragEnd(x, y);
         }
     }
 }

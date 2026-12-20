@@ -90,6 +90,8 @@ public class DragController implements DragDriver.EventListener, TouchController
     protected final Point mMotionDown = new Point();
     /** Coordinate for last touch event **/
     protected final Point mLastTouch = new Point();
+    /** Pointer that started the current touch gesture. */
+    private int mActivePointerId = MotionEvent.INVALID_POINTER_ID;
 
     protected final Point mTmpPoint = new Point();
 
@@ -676,9 +678,12 @@ public class DragController implements DragDriver.EventListener, TouchController
             return false;
         }
 
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            mActivePointerId = ev.getPointerId(0);
+        }
         Point dragLayerPos = getClampedDragLayerPos(getX(ev), getY(ev));
         mLastTouch.set(dragLayerPos.x,  dragLayerPos.y);
-        if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
             // Remember location of down touch
             mMotionDown.set(dragLayerPos.x,  dragLayerPos.y);
         }
@@ -688,12 +693,45 @@ public class DragController implements DragDriver.EventListener, TouchController
         return mDragDriver != null && mDragDriver.onInterceptTouchEvent(ev);
     }
 
+    /** Pointer id that owns the current drag gesture, or {@link MotionEvent#INVALID_POINTER_ID}. */
+    public int getActivePointerId() {
+        return mActivePointerId;
+    }
+
+    /**
+     * Index of the pointer that owns the drag. Falls back to pointer 0 when that id is unknown
+     * or no longer present in {@code ev}.
+     */
+    protected int getActivePointerIndex(MotionEvent ev) {
+        if (mActivePointerId != MotionEvent.INVALID_POINTER_ID) {
+            int index = ev.findPointerIndex(mActivePointerId);
+            if (index >= 0) {
+                return index;
+            }
+        }
+        return 0;
+    }
+
+    /** True when the pointer that started the drag is still in {@code ev}. */
+    public boolean isDragPointerPresent(MotionEvent ev) {
+        return mActivePointerId == MotionEvent.INVALID_POINTER_ID
+                || ev.findPointerIndex(mActivePointerId) >= 0;
+    }
+
+    public float getLastTouchX() {
+        return mLastTouch.x;
+    }
+
+    public float getLastTouchY() {
+        return mLastTouch.y;
+    }
+
     protected float getX(MotionEvent ev) {
-        return ev.getX();
+        return ev.getX(getActivePointerIndex(ev));
     }
 
     protected float getY(MotionEvent ev) {
-        return ev.getY();
+        return ev.getY(getActivePointerIndex(ev));
     }
 
     /**
@@ -701,6 +739,9 @@ public class DragController implements DragDriver.EventListener, TouchController
      */
     @Override
     public boolean onControllerTouchEvent(MotionEvent ev) {
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            mActivePointerId = ev.getPointerId(0);
+        }
         return mDragDriver != null && mDragDriver.onTouchEvent(ev);
     }
 
