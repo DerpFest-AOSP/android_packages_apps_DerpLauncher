@@ -231,7 +231,10 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setWindowAnimations(0)
             setDecorFitsSystemWindows(false)
-            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            clearFlags(
+                WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                    WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            )
             addFlags(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -242,6 +245,7 @@ private constructor(private var launcher: Launcher?, private val anchor: Point?)
                     layoutInDisplayCutoutMode =
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                     title = TAG
+                    setBlurBehindRadius(0)
                 }
         }
 
