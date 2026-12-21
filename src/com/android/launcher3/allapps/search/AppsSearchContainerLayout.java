@@ -22,7 +22,6 @@ import static android.view.View.MeasureSpec.makeMeasureSpec;
 import static com.android.launcher3.Utilities.prefixTextWithIcon;
 import static com.android.launcher3.icons.IconNormalizer.ICON_VISIBLE_AREA_FACTOR;
 
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Drawable;
@@ -250,14 +249,18 @@ public class AppsSearchContainerLayout extends ExtendedEditText
                         } else {
                             // Lens slot
                             if (hasGoogleApp) {
-                                Intent lensIntent = new Intent();
-                                lensIntent.setAction(Intent.ACTION_VIEW)
-                                        .setComponent(new ComponentName(Utilities.GSA_PACKAGE,
-                                                Utilities.LENS_ACTIVITY))
+                                Intent lensIntent = new Intent(Intent.ACTION_VIEW)
+                                        .setPackage(Utilities.GSA_PACKAGE)
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         .setData(Uri.parse(Utilities.LENS_URI))
                                         .putExtra("LensHomescreenShortcut", true);
-                                getContext().startActivity(lensIntent);
+                                try {
+                                    getContext().startActivity(lensIntent);
+                                } catch (android.content.ActivityNotFoundException
+                                        | SecurityException e) {
+                                    android.util.Log.w("DerpLauncher",
+                                            "Unable to launch Google Lens", e);
+                                }
                             }
                         }
                         return true;
