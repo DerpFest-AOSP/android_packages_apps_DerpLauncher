@@ -244,7 +244,13 @@ public class AppsSearchContainerLayout extends ExtendedEditText
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                                                 | Intent.FLAG_ACTIVITY_CLEAR_TASK)
                                         .setPackage(searchPackage);
-                                getContext().startActivity(voiceIntent);
+                                try {
+                                    getContext().startActivity(voiceIntent);
+                                } catch (android.content.ActivityNotFoundException
+                                        | SecurityException e) {
+                                    android.util.Log.w("DerpLauncher",
+                                            "Unable to launch voice search", e);
+                                }
                             }
                         } else {
                             // Lens slot
