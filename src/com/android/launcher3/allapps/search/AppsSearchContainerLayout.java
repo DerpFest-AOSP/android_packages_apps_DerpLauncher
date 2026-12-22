@@ -256,19 +256,16 @@ public class AppsSearchContainerLayout extends ExtendedEditText
                             }
                         } else {
                             // Lens slot
-                            if (hasGoogleApp) {
-                                Intent lensIntent = new Intent(Intent.ACTION_VIEW)
-                                        .setPackage(Utilities.GSA_PACKAGE)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        .setData(Uri.parse(Utilities.LENS_URI))
-                                        .putExtra("LensHomescreenShortcut", true);
-                                try {
-                                    getContext().startActivity(lensIntent);
-                                } catch (android.content.ActivityNotFoundException
-                                        | SecurityException e) {
-                                    android.util.Log.w("DerpLauncher",
-                                            "Unable to launch Google Lens", e);
+                            try {
+                                Intent lensIntent = getContext().getPackageManager()
+                                        .getLaunchIntentForPackage("com.google.ar.lens");
+                                if (lensIntent == null) {
+                                    lensIntent = new Intent(Intent.ACTION_VIEW,
+                                            Uri.parse("https://play.google.com/store/apps/details?id=com.google.ar.lens"));
                                 }
+                                getContext().startActivity(lensIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                            } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                                android.util.Log.w("DerpLauncher", "Unable to launch Google Lens", e);
                             }
                         }
                         return true;
