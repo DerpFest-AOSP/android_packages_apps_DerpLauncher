@@ -244,8 +244,7 @@ public class AppsSearchContainerLayout extends ExtendedEditText
                                         Utilities.GSA_PACKAGE.equals(searchPackage)
                                                 ? "com.google.android.googlequicksearchbox.action.CLASSIC_GSA_VOICE_SEARCH"
                                                 : Intent.ACTION_VOICE_COMMAND)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                                                | Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         .setPackage(searchPackage);
                                 try {
                                     getContext().startActivity(voiceIntent);
