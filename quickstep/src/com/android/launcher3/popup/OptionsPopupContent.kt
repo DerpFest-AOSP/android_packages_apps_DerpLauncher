@@ -104,7 +104,7 @@ class CarouselWallpaper(
 )
 
 /**
- * The content of [OptionsPopupDialog]: a column of cards, blurred when blur is enabled. The
+ * The content of [OptionsPopupDialog]: one menu panel, blurred when blur is enabled. The
  * wallpaper carousel sits under "Wallpaper & style", at the same size as the previous popup.
  *
  * @param wallpaperItem The "Wallpaper & style" option, if there is one.
@@ -114,8 +114,8 @@ class CarouselWallpaper(
  * @param selectedWallpaperId The wallpaper checked in the carousel.
  * @param isApplying Whether a wallpaper is being set, which disables the carousel.
  * @param reveal The screenshot covering the screen while a new wallpaper is revealed, if any.
- * @param isBlurEnabled Whether the cards blur what is behind them.
- * @param panelColor The color of the cards, over what they blur.
+ * @param isBlurEnabled Whether the panel blurs what is behind it.
+ * @param panelColor The color of the panel, over what it blurs.
  * @param menuWidth Width of the previous homescreen options popup.
  * @param maxHeight The tallest the menu can be; it scrolls past that.
  * @param onItemClick Called with a tapped option.
@@ -137,26 +137,13 @@ fun OptionsPopupContent(
     onItemClick: (PopupData) -> Unit,
     onWallpaperClick: (CarouselWallpaper, Rect) -> Unit,
 ) {
-    val cardCount = otherItems.size + if (wallpaperItem != null) 1 else 0
-    fun positionOf(index: Int) =
-        when {
-            cardCount == 1 -> ItemPosition.ALL
-            index == 0 -> ItemPosition.TOP
-            index == cardCount - 1 -> ItemPosition.BOTTOM
-            else -> ItemPosition.MIDDLE
-        }
     Column(
         modifier =
-            Modifier.width(menuWidth)
-                .heightIn(max = maxHeight)
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = OptionsPopupDimens.contentSpacerHeight),
-        verticalArrangement = Arrangement.spacedBy(OptionsPopupDimens.contentSpacerHeight),
+            Modifier.width(menuWidth).heightIn(max = maxHeight).verticalScroll(rememberScrollState())
     ) {
-        var index = 0
-        if (wallpaperItem != null) {
-            OptionsItemContainer(positionOf(index++), isBlurEnabled, panelColor, reveal) {
-                Column {
+        OptionsItemContainer(isBlurEnabled, panelColor, reveal) {
+            Column {
+                if (wallpaperItem != null) {
                     OptionsMenuItem(wallpaperItem, onItemClick)
                     if (wallpapers.isNotEmpty()) {
                         WallpaperCarousel(
@@ -167,31 +154,19 @@ fun OptionsPopupContent(
                         )
                     }
                 }
-            }
-        }
-        otherItems.forEach {
-            OptionsItemContainer(positionOf(index++), isBlurEnabled, panelColor, reveal) {
-                OptionsMenuItem(it, onItemClick)
+                otherItems.forEach { OptionsMenuItem(it, onItemClick) }
             }
         }
     }
-}
-
-/** Where a card is in the menu, which decides which of its corners are rounded. */
-enum class ItemPosition {
-    TOP,
-    MIDDLE,
-    BOTTOM,
-    ALL,
 }
 
 /**
  * The screenshot of the old wallpaper and home screen that covers the screen while a new wallpaper
  * is set, and is then erased from [center] outwards.
  *
- * The cards blur what is behind the menu's window, which shows the new wallpaper before the
- * screenshot is erased; so they draw a blurred copy of the screenshot too, erased in the same way.
- * They blur [blurSource], a smaller copy of the screenshot, which looks the same once blurred.
+ * The panel blurs what is behind the menu's window, which shows the new wallpaper before the
+ * screenshot is erased; so it draws a blurred copy of the screenshot too, erased in the same way.
+ * It blurs [blurSource], a smaller copy of the screenshot, which looks the same once blurred.
  *
  * The erase is a radial falloff of [blurPx] rather than a [android.graphics.BlurMaskFilter]: a
  * hardware canvas drops mask filters, which turns the wipe into a hard circle.
@@ -286,10 +261,9 @@ class WallpaperReveal(
     }
 }
 
-/** A card of the menu, which blurs what is behind it when blur is enabled. */
+/** The menu panel, which blurs what is behind it when blur is enabled. */
 @Composable
 private fun OptionsItemContainer(
-    position: ItemPosition,
     isBlurEnabled: Boolean,
     panelColor: Color,
     reveal: State<WallpaperReveal?>,
@@ -297,26 +271,14 @@ private fun OptionsItemContainer(
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
-    val topRadius =
-        if (position == ItemPosition.TOP || position == ItemPosition.ALL) {
-            OptionsPopupDimens.cornerRadius
-        } else {
-            OptionsPopupDimens.innerCornerRadius
-        }
-    val bottomRadius =
-        if (position == ItemPosition.BOTTOM || position == ItemPosition.ALL) {
-            OptionsPopupDimens.cornerRadius
-        } else {
-            OptionsPopupDimens.innerCornerRadius
-        }
-    val topRadiusPx = with(density) { topRadius.toPx() }
-    val bottomRadiusPx = with(density) { bottomRadius.toPx() }
+    val cornerRadius = OptionsPopupDimens.cornerRadius
+    val cornerRadiusPx = with(density) { cornerRadius.toPx() }
     val blurRadius = with(density) { OptionsPopupDimens.blurRadius.toPx() }
     val blurDrawable =
         remember {
             view.getViewRootImpl()?.createBackgroundBlurDrawable()?.apply {
                 setBlurRadius(blurRadius.toInt())
-                setCornerRadius(topRadiusPx, topRadiusPx, bottomRadiusPx, bottomRadiusPx)
+                setCornerRadius(cornerRadiusPx, cornerRadiusPx, cornerRadiusPx, cornerRadiusPx)
                 setVisible(false, false)
             }
         }
@@ -354,14 +316,7 @@ private fun OptionsItemContainer(
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .clip(
-                    RoundedCornerShape(
-                        topStart = topRadius,
-                        topEnd = topRadius,
-                        bottomStart = bottomRadius,
-                        bottomEnd = bottomRadius,
-                    )
-                )
+                .clip(RoundedCornerShape(cornerRadius))
                 .then(blurModifier)
                 .background(panelColor)
     ) {
@@ -369,7 +324,7 @@ private fun OptionsItemContainer(
     }
 }
 
-/** Draws what the blur would show of [reveal]'s screenshot behind a card at [cardPosition]. */
+/** Draws what the blur would show of [reveal]'s screenshot behind the panel at [cardPosition]. */
 private fun DrawScope.drawReveal(
     canvas: Canvas,
     reveal: WallpaperReveal,
@@ -582,12 +537,10 @@ private fun WallpaperTile(
     }
 }
 
-/** Sizes of the options popup cards. The carousel uses the wallpaper_carousel_* dimens. */
+/** Sizes of the options popup. The carousel uses the wallpaper_carousel_* dimens. */
 object OptionsPopupDimens {
     val cornerRadius = 32.dp
-    val innerCornerRadius = 4.dp
     val blurRadius = 34.dp
-    val contentSpacerHeight = 2.dp
     val itemCornerRadius = 24.dp
     val itemIconSize = 24.dp
     val progressStrokeWidth = 2.dp
