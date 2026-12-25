@@ -989,14 +989,15 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     private void updateAllAppsBackgroundColors() {
         int layerFg = getContext().getColor(R.color.blur_shade_panel_fg);
         int layerBg = getContext().getColor(R.color.blur_shade_panel_bg);
-        int alpha = Utilities.getAllAppsAlpha(getContext());
-        mBottomSheetBackgroundColorOverBlur = ColorUtils.setAlphaComponent(
-                ColorUtils.compositeColors(layerFg, layerBg), alpha);
-        mBottomSheetBackgroundColorBlurFallback = ColorUtils.setAlphaComponent(
+        float opacity = Utilities.getAllAppsAlpha(getContext()) / 255f;
+        // Pixel keeps the shade panel's native composite alpha over blur.
+        mBottomSheetBackgroundColorOverBlur = AppDrawerStyle.applyOpacity(
+                ColorUtils.compositeColors(layerFg, layerBg), opacity);
+        mBottomSheetBackgroundColorBlurFallback = AppDrawerStyle.applyOpacity(
                 getContext().getColor(Utilities.isDarkTheme(getContext())
                         ? android.R.color.system_accent2_800
                         : android.R.color.system_accent2_200),
-                alpha);
+                opacity);
     }
 
     boolean isBackgroundBlurEnabled() {

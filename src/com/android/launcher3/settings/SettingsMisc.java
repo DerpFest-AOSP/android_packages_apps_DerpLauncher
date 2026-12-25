@@ -37,6 +37,8 @@ import com.android.launcher3.lineage.LineageUtils;
 import com.android.launcher3.lineage.trust.TrustAppsActivity;
 import com.android.systemui.shared.system.BlurUtils;
 
+import org.derpfest.support.preferences.ProperSeekBarPreference;
+
 /**
  * Settings activity for miscellaneous launcher preferences.
  */
@@ -95,6 +97,15 @@ public class SettingsMisc extends SettingsCategoryActivity {
             } else if (LauncherPrefs.BLUR_DEPTH.getSharedPrefKey().equals(preference.getKey())
                     || LauncherPrefs.ANIMATION_BLUR.getSharedPrefKey().equals(
                             preference.getKey())) {
+                if (LauncherPrefs.BLUR_DEPTH.getSharedPrefKey().equals(preference.getKey())
+                        && preference instanceof ProperSeekBarPreference) {
+                    int defaultRadius = getContext().getResources().getDimensionPixelSize(
+                            R.dimen.max_depth_blur_radius_enhanced);
+                    ProperSeekBarPreference blurPreference =
+                            (ProperSeekBarPreference) preference;
+                    blurPreference.setDefaultValue(defaultRadius);
+                    blurPreference.setValue(LauncherPrefs.BLUR_DEPTH.get(getContext()));
+                }
                 return BlurUtils.supportsBlursOnWindows();
             }
             return true;

@@ -27,6 +27,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.StrictMode;
 import android.util.Log;
 
@@ -49,6 +50,7 @@ public class MainProcessInitializer {
 
     protected void init(Context context) {
         FileLog.setDir(context.getApplicationContext().getFilesDir());
+        migratePixelBlurAndOpacityDefaults(context);
 
         if (BitmapCreationCheck.ENABLED) {
             BitmapCreationCheck.startTracking(context);
@@ -106,6 +108,40 @@ public class MainProcessInitializer {
                     defaultUncaughtExceptionHandler.uncaughtException(thread, throwable);
                 }
             });
+        }
+    }
+
+    /**
+     * Moves the previous DerpFest blur and opacity defaults onto Pixel Launcher's values.
+     * Explicit user choices other than those old defaults are left unchanged.
+     */
+    private static void migratePixelBlurAndOpacityDefaults(Context context) {
+        SharedPreferences prefs = LauncherPrefs.getPrefs(context);
+        SharedPreferences.Editor editor = prefs.edit();
+        boolean changed = false;
+
+        String blurKey = LauncherPrefs.BLUR_DEPTH.getSharedPrefKey();
+        int pixelBlurRadius = context.getResources().getDimensionPixelSize(
+                R.dimen.max_depth_blur_radius_enhanced);
+        if (prefs.contains(blurKey) && prefs.getInt(blurKey, pixelBlurRadius) == 34) {
+            editor.putInt(blurKey, pixelBlurRadius);
+            changed = true;
+        }
+
+        String drawerKey = LauncherPrefs.APP_DRAWER_OPACITY.getSharedPrefKey();
+        if (prefs.contains(drawerKey) && prefs.getInt(drawerKey, 100) == 80) {
+            editor.putInt(drawerKey, 100);
+            changed = true;
+        }
+
+        String recentsKey = LauncherPrefs.RECENTS_OPACITY.getSharedPrefKey();
+        if (prefs.contains(recentsKey) && prefs.getInt(recentsKey, 50) == 40) {
+            editor.putInt(recentsKey, 50);
+            changed = true;
+        }
+
+        if (changed) {
+            editor.apply();
         }
     }
 }

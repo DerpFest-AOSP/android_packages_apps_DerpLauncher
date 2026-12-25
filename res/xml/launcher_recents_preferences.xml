@@ -39,7 +39,7 @@
             android:max="100"
             android:min="0"
             settings:units="%"
-            android:defaultValue="40"
+            android:defaultValue="50"
             launcher:iconSpaceReserved="false" />
 
         <SwitchPreferenceCompat

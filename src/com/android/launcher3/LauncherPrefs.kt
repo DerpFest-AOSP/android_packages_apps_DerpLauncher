@@ -309,17 +309,21 @@ constructor(@ApplicationContext private val encryptedContext: Context) {
         @JvmField val WALLPAPER_SCROLLING = backedUpItem("pref_allow_wallpaper_scrolling", true)
         @JvmField val ALLAPPS_THEMED_ICONS = backedUpItem("pref_allapps_themed_icons", false)
         @JvmField val DRAWER_OPEN_KEYBOARD = backedUpItem("pref_drawer_open_keyboard", false)
-        @JvmField val BLUR_DEPTH = backedUpItem("pref_blur_depth", 34)
+        @JvmField
+        val BLUR_DEPTH =
+            backedUpItem("pref_blur_depth", Int::class.javaObjectType) { context ->
+                context.resources.getDimensionPixelSize(R.dimen.max_depth_blur_radius_enhanced)
+            }
         @JvmField val ANIMATION_BLUR =
             backedUpItem("pref_blur_background_at_app_launch", true)
-        @JvmField val APP_DRAWER_OPACITY = backedUpItem("pref_app_drawer_opacity", 80)
+        @JvmField val APP_DRAWER_OPACITY = backedUpItem("pref_app_drawer_opacity", 100)
         @JvmField val APP_DRAWER_CUSTOM_COLOR_ENABLED =
             backedUpItem("pref_app_drawer_custom_color_enabled", false)
         @JvmField val APP_DRAWER_CUSTOM_COLOR_LIGHT =
             backedUpItem("pref_app_drawer_custom_color_light", -1) // #FFFFFFFF
         @JvmField val APP_DRAWER_CUSTOM_COLOR_DARK =
             backedUpItem("pref_app_drawer_custom_color_dark", -16777216) // #FF000000
-        @JvmField val RECENTS_OPACITY = backedUpItem("pref_recents_opacity", 40)
+        @JvmField val RECENTS_OPACITY = backedUpItem("pref_recents_opacity", 50)
         @JvmField
         val PROMISE_ICON_IDS = nonRestorableItem(InstallSessionHelper.PROMISE_ICON_IDS, "")
         @JvmField val WORK_EDU_STEP = backedUpItem("showed_work_profile_edu", 0)

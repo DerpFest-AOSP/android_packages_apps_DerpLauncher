@@ -110,13 +110,15 @@ public final class AppDrawerStyle {
     }
 
     /**
-     * Workspace scrim color. Custom colors replace the theme scrim; the opacity slider always
-     * supplies the alpha, including the default theme color.
+     * Workspace scrim color. Custom colors replace the theme scrim and take the opacity slider
+     * as an absolute alpha. The default theme keeps Pixel's native scrim alpha and scales it.
      */
     @ColorInt
     public static int getWorkspaceScrimColor(Context context, @ColorInt int themeColor) {
-        int color = isCustomColorEnabled(context) ? getCustomBackgroundColor(context) : themeColor;
-        return applyDrawerOpacity(context, color);
+        if (isCustomColorEnabled(context)) {
+            return applyDrawerOpacity(context, getCustomBackgroundColor(context));
+        }
+        return applyOpacity(themeColor, Utilities.getAllAppsAlpha(context) / 255f);
     }
 
     /**

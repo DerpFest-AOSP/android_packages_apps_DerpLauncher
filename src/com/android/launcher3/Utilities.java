@@ -1006,10 +1006,7 @@ public final class Utilities {
     }
 
     public static int getBlurRadius(Context context) {
-        return LauncherPrefs.getPrefs(context.getApplicationContext()).getInt(
-                LauncherPrefs.BLUR_DEPTH.getSharedPrefKey(),
-                context.getResources().getDimensionPixelSize(
-                        R.dimen.max_depth_blur_radius_enhanced));
+        return LauncherPrefs.BLUR_DEPTH.get(context);
     }
 
     public static int getRecentsAlpha(Context context) {

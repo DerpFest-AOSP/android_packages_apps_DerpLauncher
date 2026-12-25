@@ -32,8 +32,7 @@
         android:persistent="true"
         android:max="175"
         android:min="0"
-        settings:units="px"
-        android:defaultValue="34" />
+        settings:units="px" />
 
     <SwitchPreferenceCompat
         android:key="pref_blur_background_at_app_launch"
