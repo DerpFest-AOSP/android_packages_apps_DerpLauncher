@@ -84,6 +84,7 @@ import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
+import android.app.ActivityTaskManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.LocusId;
@@ -961,8 +962,8 @@ public abstract class RecentsView<
                             }));
         }
 
-        mTaskViewPool = new ViewPool<>(context, this, R.layout.task, 20 /* max size */,
-                10 /* initial size */);
+        mTaskViewPool = new ViewPool<>(context, this, R.layout.task,
+                ActivityTaskManager.getMaxRecentTasksStatic(), 10 /* initial size */);
         int groupedViewPoolInitialSize = 2;
         mGroupedTaskViewPool = new ViewPool<>(context, this,
                 R.layout.task_grouped, 20 /* max size */, groupedViewPoolInitialSize);
